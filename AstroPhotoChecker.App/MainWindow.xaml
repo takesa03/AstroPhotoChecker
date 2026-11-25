@@ -1,0 +1,206 @@
+<Window x:Class="AstroPhotoChecker.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
+        xmlns:local="clr-namespace:AstroPhotoChecker.App"
+        Title="AstroPhotoChecker" Width="1280" Height="900" MinWidth="300" MinHeight="500"
+        Icon="AppIcon.ico" PreviewKeyDown="Window_PreviewKeyDown"
+        Background="{StaticResource BackgroundBrush}" Foreground="{StaticResource TextPrimaryBrush}">
+
+    <Window.Resources>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+        <Style x:Key="InfoLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="0,1,10,1"/>
+        </Style>
+        <Style x:Key="InfoValue" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,1,0,1"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel Margin="10">
+        <!-- 上段：フォルダと操作（配信用レイアウトでは隠す：フォルダのパスを映さないため） -->
+        <Grid x:Name="TopBar" DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="撮影フォルダ" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="FolderBox" Grid.Column="1" Text="{Binding FolderText, UpdateSourceTrigger=PropertyChanged}"
+                     VerticalContentAlignment="Center" Padding="4,3" KeyDown="FolderBox_KeyDown" LostFocus="FolderBox_LostFocus"/>
+            <Button Grid.Column="2" Content="参照..." Margin="6,0,0,0" Padding="10,4" Click="Browse_Click"/>
+            <Button Grid.Column="3" Content="{Binding StartStopText}" Margin="6,0,0,0" Padding="14,4" Command="{Binding StartStopCommand}"/>
+        </Grid>
+
+        <!-- 下段：メッセージと操作 -->
+        <Grid x:Name="BottomBar" DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding StatusMessage}" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusMessage}"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{StaticResource TextSecondaryBrush}"
+                           Text="{Binding QueueLength, StringFormat=待ち {0} 枚}"/>
+                <Button x:Name="UseLatestButton" Content="最新を基準にする" Padding="10,4" Margin="0,0,6,0" Command="{Binding UseLatestAsReferenceCommand}"/>
+                <Button Content="判定設定" Padding="10,4" Margin="0,0,6,0" Click="Settings_Click"/>
+                <Button x:Name="LayoutToggleButton" Content="配信用レイアウト" Padding="10,4" Click="LayoutToggle_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <Grid x:Name="MainArea">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="MainCol0" Width="480"/>
+                <ColumnDefinition x:Name="MainCol1" Width="10"/>
+                <ColumnDefinition x:Name="MainCol2" Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 状態バナー -->
+            <Border x:Name="BannerPanel" CornerRadius="4" Padding="12,8" Margin="0,0,0,8"
+                    Background="{Binding StatusLevel, Converter={StaticResource LevelToBrush}}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding StatusTitle}" FontSize="26" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                    <TextBlock Grid.Column="1" Text="{Binding StatusReason}" Foreground="White" FontSize="14" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <Button Grid.Column="2" Content="確認" Padding="14,6" Margin="10,0,0,0" Command="{Binding AcknowledgeCommand}"
+                            Visibility="{Binding AlarmActive, Converter={StaticResource BoolToVis}}"/>
+                </Grid>
+            </Border>
+
+            <!-- 撮影の情報 -->
+            <Border x:Name="InfoPanel" Background="{StaticResource PanelBrush}" CornerRadius="4" Padding="10,8" Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,16,0" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="撮影枚数" Style="{StaticResource SectionTitle}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Binding CountText}" FontSize="34" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Binding CountDetailText}" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Binding TotalExposureText}" Foreground="{StaticResource TextSecondaryBrush}" HorizontalAlignment="Center"/>
+                    </StackPanel>
+                    <Grid Grid.Column="1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="対象" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ObjectText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="1" Text="フィルター" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding FilterText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="2" Text="露出" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ExposureText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="3" Text="FWHM" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding FwhmText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="4" Text="星の数" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding StarsText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="5" Text="星の伸び" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding ElongationText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="6" Text="背景・高度" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="6" Grid.Column="1" Style="{StaticResource InfoValue}">
+                            <Run Text="{Binding BackgroundText, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding AltitudeText, Mode=OneWay}"/>
+                        </TextBlock>
+                        <TextBlock x:Name="ReferenceLabel" Grid.Row="7" Text="基準" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock x:Name="ReferenceValue" Grid.Row="7" Grid.Column="1" Text="{Binding ReferenceText}" Style="{StaticResource InfoValue}"/>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- プレビュー（クリックで拡大ウィンドウ） -->
+            <Border x:Name="PreviewPanel" Background="Black" CornerRadius="4" BorderThickness="2" Cursor="Hand"
+                    ToolTip="クリックで拡大表示" MouseLeftButtonUp="Preview_Click">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsViewingSelected}" Value="True">
+                                <Setter Property="BorderBrush" Value="#E08A00"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid>
+                    <Image Source="{Binding Shown.Bitmap}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Border VerticalAlignment="Top" HorizontalAlignment="Left" Background="#A0000000" Padding="6,2" CornerRadius="0,0,4,0">
+                        <TextBlock>
+                            <Run Text="{Binding PreviewTitle, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding PreviewTimeText, Mode=OneWay}"/>
+                        </TextBlock>
+                    </Border>
+                    <Border VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Background="#C0E08A00" Padding="6,4"
+                            Visibility="{Binding IsViewingSelected, Converter={StaticResource BoolToVis}}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="最新に戻る" Padding="8,2" Command="{Binding ReturnToLatestCommand}"/>
+                            <TextBlock VerticalAlignment="Center" Foreground="White" Text="{Binding NewWhileSelected, StringFormat=選択画像を表示中（新着 {0} 枚）}"/>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- 指標の推移グラフ -->
+            <ItemsControl x:Name="ChartsPanel" ItemsSource="{Binding Charts}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="{Binding ChartColumns, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type local:MetricChart}">
+                        <Border Background="{StaticResource PanelBrush}" CornerRadius="4" Margin="0,0,0,6" Padding="6,4">
+                            <DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource SectionTitle}" Margin="2,0,0,0"/>
+                                <lvc:CartesianChart Series="{Binding Series}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}"
+                                                    TooltipPosition="Hidden" AnimationsSpeed="0:0:0" MinHeight="30" Background="{StaticResource PanelBrush}"/>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <GridSplitter x:Name="HistorySplitter" HorizontalAlignment="Stretch" Height="6" Background="Transparent" ResizeDirection="Rows"/>
+
+            <!-- 判定履歴 -->
+            <DockPanel x:Name="HistoryPanel">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                    <Button DockPanel.Dock="Right" Content="最新を表示" Padding="8,2" Command="{Binding ReturnToLatestCommand}"/>
+                    <Button DockPanel.Dock="Right" Content="選択を基準に" Padding="8,2" Margin="0,0,6,0" Command="{Binding UseSelectedAsReferenceCommand}"/>
+                    <TextBlock Text="判定履歴" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                </DockPanel>
+                <ListBox x:Name="HistoryList" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedHistory}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:HistoryItem}">
+                            <Grid ToolTip="{Binding ToolTip}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding TimeText}" Margin="0,0,8,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <Border Grid.Column="1" Background="{Binding Level, Converter={StaticResource LevelToBrush}}" CornerRadius="3" Padding="6,0" Margin="0,0,8,0" MinWidth="40">
+                                    <TextBlock Text="{Binding LevelText}" Foreground="White" HorizontalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Grid.Column="2" Text="{Binding Line}" TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

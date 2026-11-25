@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <!-- モニターの一覧（拡大ウィンドウの表示先）に System.Windows.Forms.Screen を使う -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>AstroPhotoChecker</AssemblyName>
+    <RootNamespace>AstroPhotoChecker.App</RootNamespace>
+    <ApplicationIcon>AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WPF と WinForms の名前の衝突を避ける -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="AppIcon.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AstroPhotoChecker.Core\AstroPhotoChecker.Core.csproj" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
+    <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.0.5" />
+  </ItemGroup>
+
+  <!-- ビルドのたびにリビジョン(4桁目)を1つ増やす（TimelapseChecker と同じ）。Major.Minor.Build はここを直接編集する。 -->
+  <PropertyGroup>
+    <VersionMajorMinorBuild>0.2.0</VersionMajorMinorBuild>
+    <RevisionFile>$(MSBuildProjectDirectory)\revision.txt</RevisionFile>
+  </PropertyGroup>
+
+  <Target Name="IncrementRevision" BeforeTargets="BeforeBuild" Condition="!$(MSBuildProjectName.EndsWith('_wpftmp'))">
+    <ReadLinesFromFile File="$(RevisionFile)" Condition="Exists('$(RevisionFile)')">
+      <Output TaskParameter="Lines" ItemName="RevisionLines" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <CurrentRevision Condition="'@(RevisionLines)' != ''">@(RevisionLines)</CurrentRevision>
+      <CurrentRevision Condition="'$(CurrentRevision)' == ''">0</CurrentRevision>
+      <NewRevision>$([MSBuild]::Add($(CurrentRevision), 1))</NewRevision>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(RevisionFile)" Lines="$(NewRevision)" Overwrite="true" />
+    <PropertyGroup>
+      <AssemblyVersion>$(VersionMajorMinorBuild).$(NewRevision)</AssemblyVersion>
+      <FileVersion>$(VersionMajorMinorBuild).$(NewRevision)</FileVersion>
+      <InformationalVersion>$(VersionMajorMinorBuild).$(NewRevision)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+
+  <!-- アイコンだけを差し替えたとき、exe（apphost）に古いアイコンが残るのを防ぐ。
+       アイコンが apphost より新しければ apphost を消して作り直させる。 -->
+  <Target Name="RefreshAppHostOnIconChange" BeforeTargets="_CreateAppHost"
+          Inputs="$(ApplicationIcon)" Outputs="$(AppHostIntermediatePath)">
+    <Delete Files="$(AppHostIntermediatePath)" />
+  </Target>
+
+</Project>

@@ -1,0 +1,41 @@
+<Window x:Class="AstroPhotoChecker.App.EnlargeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AstroPhotoChecker - 拡大表示" Background="Black" Icon="AppIcon.ico"
+        Width="1200" Height="800" KeyDown="Window_KeyDown">
+    <Grid>
+        <!-- 画像（ズーム・パンは Content の変換で行う。星の印も同じ変換で重ねる） -->
+        <Canvas x:Name="Viewport" ClipToBounds="True" Background="Black"
+                MouseWheel="Viewport_MouseWheel" MouseLeftButtonDown="Viewport_MouseLeftButtonDown"
+                MouseLeftButtonUp="Viewport_MouseLeftButtonUp" MouseMove="Viewport_MouseMove"
+                SizeChanged="Viewport_SizeChanged">
+            <Grid x:Name="ImageHost">
+                <Image x:Name="Img" Stretch="None" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                <Canvas x:Name="Overlay" IsHitTestVisible="False"/>
+            </Grid>
+        </Canvas>
+
+        <!-- 操作（上） -->
+        <Border VerticalAlignment="Top" HorizontalAlignment="Left" Background="#B0202020" CornerRadius="0,0,6,0" Padding="8,6">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="全体" Padding="10,3" Margin="0,0,4,0" Click="Fit_Click" ToolTip="画像全体を表示（ダブルクリックでも切り替え）"/>
+                <Button Content="1:1" Padding="10,3" Margin="0,0,4,0" Tag="1" Click="Zoom_Click" ToolTip="表示画像の1画素を画面の1画素に（カラーは2×2をまとめた画像）"/>
+                <Button Content="2:1" Padding="10,3" Margin="0,0,4,0" Tag="2" Click="Zoom_Click"/>
+                <Button Content="4:1" Padding="10,3" Margin="0,0,12,0" Tag="4" Click="Zoom_Click"/>
+                <CheckBox x:Name="StarsCheck" Content="星の印" VerticalAlignment="Center" Margin="0,0,10,0" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                <CheckBox x:Name="InfoCheck" Content="情報" VerticalAlignment="Center" Margin="0,0,10,0" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                <CheckBox x:Name="HoldCheck" Content="この画像で止める" VerticalAlignment="Center" Margin="0,0,10,0"
+                          ToolTip="オフのときは、新しい画像が届くと拡大の位置と倍率を保ったまま差し替えます"/>
+                <TextBlock x:Name="ZoomText" VerticalAlignment="Center" Foreground="#C0C0C0"/>
+            </StackPanel>
+        </Border>
+
+        <!-- 情報（下） -->
+        <Border x:Name="InfoBox" VerticalAlignment="Bottom" HorizontalAlignment="Left" Background="#B0202020" CornerRadius="0,6,0,0" Padding="10,6">
+            <StackPanel>
+                <TextBlock x:Name="InfoTitle" FontSize="16" FontWeight="Bold"/>
+                <TextBlock x:Name="InfoLine" Foreground="#C0C0C0"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

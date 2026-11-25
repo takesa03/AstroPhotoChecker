@@ -1,0 +1,179 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using AstroPhotoChecker.App.Services;
+using AstroPhotoChecker.Core.Checks;
+using AstroPhotoChecker.Core.Imaging;
+
+namespace AstroPhotoChecker.App;
+
+/// <summary>
+/// 判定設定の画面。設定のコピーを編集し、OK で <see cref="Result"/> に返す。
+/// 項目が多く、今後も増えるので、XAML ではなく「見出し・ラベル・入力欄」の並びをコードで組み立てる。
+/// </summary>
+public sealed class SettingsWindow : Window
+{
+    private readonly AppSettings _edit;
+    private readonly List<Func<string?>> _apply = new();   // 反映処理（エラーならメッセージを返す）
+    private readonly StackPanel _panel = new() { Margin = new Thickness(14) };
+
+    public AppSettings Result => _edit;
+
+    public SettingsWindow(AppSettings current)
+    {
+        // 深いコピー（キャンセルしたら元のまま）
+        _edit = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(current))!;
+        Title = "判定設定";
+        Width = 560;
+        Height = 760;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Background = (System.Windows.Media.Brush)Application.Current.FindResource("BackgroundBrush");
+        Foreground = (System.Windows.Media.Brush)Application.Current.FindResource("TextPrimaryBrush");
+
+        var t = _edit.Thresholds;
+        Section("判定の閾値（基準に対する比。注意 / 警告）");
+        Pair("FWHM（高度補正後、増加）", () => t.FwhmCaution, () => t.FwhmWarning, (c, w) => t = t with { FwhmCaution = c, FwhmWarning = w });
+        Pair("星の伸び（増加）", () => t.ElongationCaution, () => t.ElongationWarning, (c, w) => t = t with { ElongationCaution = c, ElongationWarning = w });
+        Pair("星の数（減少）", () => t.StarCountCaution, () => t.StarCountWarning, (c, w) => t = t with { StarCountCaution = c, StarCountWarning = w });
+        Pair("星の明るさ（減少）", () => t.FluxCaution, () => t.FluxWarning, (c, w) => t = t with { FluxCaution = c, FluxWarning = w });
+        Pair("背景の明るさ（増加）", () => t.BackgroundCaution, () => t.BackgroundWarning, (c, w) => t = t with { BackgroundCaution = c, BackgroundWarning = w });
+        Number("流れと判定する向きのそろい（0〜1）", () => t.TrailConsistency, v => t = t with { TrailConsistency = v });
+        Number("基準が流れているとみなす伸び", () => t.ReferenceMaxElongation, v => t = t with { ReferenceMaxElongation = v });
+        Number("基準を入れ替える最初の枚数", () => t.ReferenceWarmupFrames, v => t = t with { ReferenceWarmupFrames = (int)v });
+        Number("FWHM のエアマス補正の指数（0 で補正なし）", () => t.FwhmAirmassExponent, v => t = t with { FwhmAirmassExponent = v });
+        Number("直近の正常フレームを基準に使う枚数", () => t.BaselineWindow, v => t = t with { BaselineWindow = (int)v });
+        _apply.Add(() => { _edit.Thresholds = t; return null; });
+
+        Section("監視");
+        Check("サブフォルダも監視する", () => _edit.Recursive, v => _edit.Recursive = v);
+        Check("監視開始時に既存のフレームも判定する", () => _edit.ProcessExistingFiles, v => _edit.ProcessExistingFiles = v);
+        Number("フォルダを確認する間隔（秒）", () => _edit.PollSeconds, v => _edit.PollSeconds = Math.Max(1, (int)v));
+        Text("判定する拡張子（; 区切り）", () => _edit.Extensions, v => _edit.Extensions = v);
+        Check("判定結果を撮影フォルダに記録する（frames.jsonl）", () => _edit.WriteJournal, v => _edit.WriteJournal = v);
+        Check("起動時に監視を開始する", () => _edit.AutoStart, v => _edit.AutoStart = v);
+
+        Section("警告音");
+        Check("警告で鳴らす", () => _edit.SoundEnabled, v => _edit.SoundEnabled = v);
+        Check("注意でも鳴らす", () => _edit.SoundOnCaution, v => _edit.SoundOnCaution = v);
+        Text("音のファイル（wav/mp3。空なら標準の音）", () => _edit.SoundFilePath, v => _edit.SoundFilePath = v);
+        Number("繰り返す間隔（秒）", () => _edit.RepeatSeconds, v => _edit.RepeatSeconds = Math.Max(1, (int)v));
+
+        Section("表示（ストレッチ。判定には影響しません）");
+        Choice("方式", new[] { "オート", "asinh", "線形" }, () => _edit.StretchMode switch { StretchMode.Asinh => 1, StretchMode.Linear => 2, _ => 0 },
+               i => _edit.StretchMode = i switch { 1 => StretchMode.Asinh, 2 => StretchMode.Linear, _ => StretchMode.Auto });
+        Number("オートの背景の明るさ（0〜1）", () => _edit.StretchTarget, v => _edit.StretchTarget = Math.Clamp(v, 0.02, 0.8));
+        Check("RGB を同じ値でストレッチする（オフ：色ごとに合わせて色かぶりを取る）", () => _edit.StretchLinked, v => _edit.StretchLinked = v);
+        Check("基準画像と同じストレッチの値で表示する（背景の変化が見える）", () => _edit.StretchSameAsReference, v => _edit.StretchSameAsReference = v);
+
+        Section("配信用レイアウト（物理ピクセル。配信画面でこの PC の画面が映る範囲に合わせる）");
+        Number("幅", () => _edit.StreamWindowWidth, v => _edit.StreamWindowWidth = (int)v);
+        Number("高さ（0 で作業領域いっぱい）", () => _edit.StreamWindowHeight, v => _edit.StreamWindowHeight = (int)v);
+        Number("左端（-1 で水平中央）", () => _edit.StreamWindowLeft, v => _edit.StreamWindowLeft = (int)v);
+        Number("上端（-1 で上端）", () => _edit.StreamWindowTop, v => _edit.StreamWindowTop = (int)v);
+        Number("文字の大きさの倍率", () => _edit.StreamFontScale, v => _edit.StreamFontScale = Math.Clamp(v, 0.6, 2.5));
+
+        Section("拡大ウィンドウ");
+        var screens = System.Windows.Forms.Screen.AllScreens;
+        var names = new[] { "メインウィンドウと同じモニター" }
+            .Concat(screens.Select((s, i) => $"モニター {i + 1}（{s.Bounds.Width}×{s.Bounds.Height}{(s.Primary ? "、メイン" : "")}）")).ToArray();
+        Choice("表示するモニター", names, () => _edit.EnlargeMonitorIndex < 0 || _edit.EnlargeMonitorIndex >= screens.Length ? 0 : _edit.EnlargeMonitorIndex + 1,
+               i => _edit.EnlargeMonitorIndex = i - 1);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(14, 8, 14, 14) };
+        var ok = new Button { Content = "OK", Padding = new Thickness(20, 4, 20, 4), Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+        ok.Click += (_, _) => Ok();
+        var cancel = new Button { Content = "キャンセル", Padding = new Thickness(14, 4, 14, 4), IsCancel = true };
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        dock.Children.Add(buttons);
+        dock.Children.Add(new ScrollViewer { Content = _panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        Content = dock;
+    }
+
+    private void Ok()
+    {
+        foreach (var a in _apply)
+        {
+            var err = a();
+            if (err != null)
+            {
+                MessageBox.Show(this, err, "判定設定", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+        }
+        DialogResult = true;
+    }
+
+    private void Section(string title)
+        => _panel.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.Bold, Margin = new Thickness(0, _panel.Children.Count == 0 ? 0 : 14, 0, 6) });
+
+    private Grid Row(string label, UIElement editor)
+    {
+        var g = new Grid { Margin = new Thickness(8, 2, 0, 2) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(170) });
+        g.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 8, 0) });
+        Grid.SetColumn(editor, 1);
+        g.Children.Add(editor);
+        _panel.Children.Add(g);
+        return g;
+    }
+
+    private static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static bool TryNum(string s, out double v)
+        => double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.TryParse(s.Trim(), out v);
+
+    private void Number(string label, Func<double> get, Action<double> set)
+    {
+        var tb = new TextBox { Text = F(get()), Padding = new Thickness(3, 2, 3, 2) };
+        Row(label, tb);
+        _apply.Add(() =>
+        {
+            if (!TryNum(tb.Text, out var v)) return $"「{label}」に数値を入力してください";
+            set(v);
+            return null;
+        });
+    }
+
+    private void Pair(string label, Func<double> getC, Func<double> getW, Action<double, double> set)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        var c = new TextBox { Text = F(getC()), Width = 70, Padding = new Thickness(3, 2, 3, 2) };
+        var w = new TextBox { Text = F(getW()), Width = 70, Padding = new Thickness(3, 2, 3, 2), Margin = new Thickness(8, 0, 0, 0) };
+        sp.Children.Add(c);
+        sp.Children.Add(w);
+        Row(label, sp);
+        _apply.Add(() =>
+        {
+            if (!TryNum(c.Text, out var cv) || !TryNum(w.Text, out var wv)) return $"「{label}」に数値を入力してください";
+            set(cv, wv);
+            return null;
+        });
+    }
+
+    private void Text(string label, Func<string> get, Action<string> set)
+    {
+        var tb = new TextBox { Text = get(), Padding = new Thickness(3, 2, 3, 2) };
+        Row(label, tb);
+        _apply.Add(() => { set(tb.Text.Trim()); return null; });
+    }
+
+    private void Check(string label, Func<bool> get, Action<bool> set)
+    {
+        var cb = new CheckBox { IsChecked = get(), VerticalAlignment = VerticalAlignment.Center };
+        Row(label, cb);
+        _apply.Add(() => { set(cb.IsChecked == true); return null; });
+    }
+
+    private void Choice(string label, string[] items, Func<int> get, Action<int> set)
+    {
+        var cb = new ComboBox { ItemsSource = items, SelectedIndex = get() };
+        Row(label, cb);
+        _apply.Add(() => { set(Math.Max(0, cb.SelectedIndex)); return null; });
+    }
+}

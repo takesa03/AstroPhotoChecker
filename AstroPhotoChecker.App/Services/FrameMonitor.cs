@@ -1,0 +1,305 @@
+using System.IO;
+using System.Threading.Channels;
+using AstroPhotoChecker.Core.Analysis;
+using AstroPhotoChecker.Core.Capture;
+using AstroPhotoChecker.Core.Checks;
+using AstroPhotoChecker.Core.Imaging;
+using AstroPhotoChecker.Core.Session;
+using AstroPhotoChecker.Core.Storage;
+
+namespace AstroPhotoChecker.App.Services;
+
+/// <summary>表示用にストレッチした画像（8bit、BGR かグレー）。</summary>
+public sealed record DisplayImage(int Width, int Height, int Channels, byte[] Pixels, StretchParams[] Params);
+
+/// <summary>1フレームの処理結果。</summary>
+public sealed record FrameResult(FrameAnalysis Analysis, EvaluationResult Evaluation, DisplayImage Display, bool IsCatchUp);
+
+/// <summary>
+/// 撮影フォルダを監視し、新しいフレームを解析・判定する（TimelapseChecker の FolderMonitor を元にした）。
+/// </summary>
+/// <remarks>
+/// N.I.N.A は別の PC で動かし、撮影データはネットワーク越し（共有フォルダ・NAS）に読む前提。
+/// SMB では変更通知が抜けやすいので、**一定間隔のポーリングを主**にし、FileSystemWatcher は補助にする。
+/// 書き込み途中のファイルは、サイズが変わらなくなり、ヘッダーが示すデータの長さまで揃ってから読む。
+/// 元ファイルは読み取り専用で1回だけ読む。
+/// </remarks>
+public sealed class FrameMonitor : IDisposable
+{
+    private readonly AppSettings _settings;
+    private readonly FrameAnalyzer _analyzer;
+    private readonly HashSet<string> _extensions;
+    private readonly Channel<(string Path, bool CatchUp)> _queue = Channel.CreateUnbounded<(string, bool)>();
+    private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FrameAnalysis> _analyses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _gate = new();
+    private CancellationTokenSource? _cts;
+    private FileSystemWatcher? _watcher;
+    private FrameEvaluator _evaluator;
+    private FrameJournal? _journal;
+    private string _folder = "";
+    private bool _connected = true;
+    private StretchParams[]? _referenceStretch;
+
+    public event Action<FrameResult>? FrameProcessed;
+    public event Action<string>? Message;
+    /// <summary>撮影フォルダに接続できるか（ネットワークの切断の検出）。</summary>
+    public event Action<bool>? ConnectionChanged;
+    /// <summary>待ち行列の枚数（既存のフレームの判定の進み具合の表示用）。</summary>
+    public event Action<int>? QueueLengthChanged;
+
+    private int _pending;
+
+    public FrameMonitor(AppSettings settings)
+    {
+        _settings = settings;
+        var map = HeaderMap.LoadWithOverride(AppPaths.HeaderMapFile);
+        _analyzer = new FrameAnalyzer(captureReader: new CaptureInfoReader(map));
+        _evaluator = new FrameEvaluator(settings.Thresholds);
+        _extensions = new HashSet<string>(
+            settings.Extensions.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(e => e.StartsWith('.') ? e : "." + e),
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    public string Folder => _folder;
+
+    public void Start(string folder)
+    {
+        if (_cts != null) throw new InvalidOperationException("既に監視中です");
+        _folder = Path.GetFullPath(folder);
+        _cts = new CancellationTokenSource();
+        _evaluator = new FrameEvaluator(_settings.Thresholds);
+        _journal = _settings.WriteJournal ? new FrameJournal(_folder) : null;
+        var token = _cts.Token;
+
+        try
+        {
+            _watcher = new FileSystemWatcher(_folder)
+            {
+                IncludeSubdirectories = _settings.Recursive,
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            };
+            _watcher.Created += (_, e) => Enqueue(e.FullPath, false);
+            _watcher.Renamed += (_, e) => Enqueue(e.FullPath, false);
+            _watcher.Changed += (_, e) => Enqueue(e.FullPath, false);
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            // ネットワークの場所では使えないことがある。ポーリングだけで続ける
+            Message?.Invoke($"フォルダの変更通知を使えないため、{_settings.PollSeconds} 秒ごとの確認だけで監視します（{e.Message}）");
+            _watcher = null;
+        }
+
+        _ = Task.Run(() => InitialScanAsync(token), token);
+        _ = Task.Run(() => WorkerLoopAsync(token), token);
+    }
+
+    public void Stop()
+    {
+        _cts?.Cancel();
+        _watcher?.Dispose();
+        _watcher = null;
+        _cts = null;
+        lock (_gate) { _seen.Clear(); _analyses.Clear(); }
+    }
+
+    public void Dispose() => Stop();
+
+    public FrameAnalysis? ReferenceOf(string group)
+    {
+        lock (_gate) return _evaluator.ReferenceOf(group);
+    }
+
+    /// <summary>判定済みのフレームを基準にする。</summary>
+    public bool SetReference(string path)
+    {
+        lock (_gate)
+        {
+            if (!_analyses.TryGetValue(path, out var a)) return false;
+            _evaluator.SetReference(a);
+            _referenceStretch = null;
+            return true;
+        }
+    }
+
+    /// <summary>表示用の画像を作る（履歴で選んだフレームの表示など）。元ファイルは読み取り専用。</summary>
+    public DisplayImage? Render(string path)
+    {
+        try
+        {
+            return RenderDisplay(ImageLoader.Load(path).Image, null);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        {
+            Message?.Invoke($"画像を表示できません: {Path.GetFileName(path)}（{e.Message}）");
+            return null;
+        }
+    }
+
+    private DisplayImage RenderDisplay(ImageData img, StretchParams[]? fixedParams)
+    {
+        var disp = Debayer.ForDisplay(img);
+        var s = _settings.ToStretchSettings();
+        var ps = fixedParams ?? Stretch.Resolve(disp, s);
+        return new DisplayImage(disp.Width, disp.Height, disp.Channels, Stretch.ToDisplay8(disp, ps, s), ps);
+    }
+
+    private bool IsTarget(string path)
+    {
+        if (!_extensions.Contains(Path.GetExtension(path))) return false;
+        // 退避フォルダ・キャッシュは対象外
+        var rel = Path.GetRelativePath(_folder, path);
+        return !rel.Split(Path.DirectorySeparatorChar).Any(p => p is "_rejected" or ".apc_cache");
+    }
+
+    private void Enqueue(string path, bool catchUp)
+    {
+        if (!IsTarget(path)) return;
+        lock (_gate)
+        {
+            if (!_seen.Add(path)) return;
+        }
+        Interlocked.Increment(ref _pending);
+        QueueLengthChanged?.Invoke(_pending);
+        _queue.Writer.TryWrite((path, catchUp));
+    }
+
+    private IEnumerable<string> ListFiles()
+        => FrameCatalog.EnumerateFiles(_folder, new CatalogOptions { Recursive = _settings.Recursive, Extensions = _extensions.ToArray() });
+
+    private async Task InitialScanAsync(CancellationToken token)
+    {
+        try
+        {
+            var existing = ListFiles().ToList();
+            if (_settings.ProcessExistingFiles && existing.Count > 0)
+            {
+                Message?.Invoke($"フォルダ内の {existing.Count} 枚を撮影時刻の順に判定します");
+                var reader = new CaptureInfoReader(HeaderMap.LoadWithOverride(AppPaths.HeaderMapFile));
+                var ordered = existing
+                    .Select(p => { try { return (p, t: reader.ReadFromFile(p).ObservationTimeUtc); } catch (Exception) { return (p, t: File.GetLastWriteTimeUtc(p)); } })
+                    .OrderBy(x => x.t).Select(x => x.p);
+                foreach (var p in ordered) Enqueue(p, true);
+            }
+            else
+            {
+                lock (_gate) foreach (var p in existing) _seen.Add(p);
+                if (existing.Count > 0) Message?.Invoke($"フォルダ内の既存の {existing.Count} 枚は判定せず、新しいフレームから判定します");
+            }
+            SetConnected(true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            SetConnected(false, e.Message);
+        }
+        await PollLoopAsync(token);
+    }
+
+    private async Task PollLoopAsync(CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, _settings.PollSeconds)), token);
+                foreach (var p in ListFiles()) Enqueue(p, false);
+                SetConnected(true);
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                SetConnected(false, e.Message);
+            }
+        }
+    }
+
+    private void SetConnected(bool ok, string? detail = null)
+    {
+        if (_connected == ok) return;
+        _connected = ok;
+        ConnectionChanged?.Invoke(ok);
+        Message?.Invoke(ok ? "撮影フォルダに再接続しました" : $"撮影フォルダに接続できません（{detail}）。復帰したら続きから処理します");
+    }
+
+    private async Task WorkerLoopAsync(CancellationToken token)
+    {
+        try
+        {
+            await foreach (var (path, catchUp) in _queue.Reader.ReadAllAsync(token))
+            {
+                try
+                {
+                    if (!await WaitForCompleteAsync(path, token)) continue;
+                    ProcessOne(path, catchUp);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception e)
+                {
+                    Message?.Invoke($"解析エラー {Path.GetFileName(path)}: {e.Message}");
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _pending);
+                    QueueLengthChanged?.Invoke(Math.Max(0, _pending));
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void ProcessOne(string path, bool catchUp)
+    {
+        var loaded = ImageLoader.Load(path);
+        var a = _analyzer.Analyze(loaded);
+        if (a.Capture.ImageType is { } it && !it.Contains("LIGHT", StringComparison.OrdinalIgnoreCase))
+        {
+            Message?.Invoke($"ライトフレームではないので判定しません: {Path.GetFileName(path)}（{it}）");
+            return;
+        }
+
+        EvaluationResult r;
+        StretchParams[]? fixedStretch = null;
+        lock (_gate)
+        {
+            _analyses[path] = a;
+            r = _evaluator.Evaluate(a);
+            if (r.IsReference) _referenceStretch = null;
+            if (_settings.StretchSameAsReference) fixedStretch = _referenceStretch;
+        }
+
+        var display = RenderDisplay(loaded.Image, fixedStretch);
+        if (r.IsReference) lock (_gate) _referenceStretch = display.Params;
+
+        if (_journal != null)
+        {
+            try { _journal.Append(_journal.CreateRecord(a, r)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Message?.Invoke($"記録を書き込めません: {e.Message}");
+            }
+        }
+        FrameProcessed?.Invoke(new FrameResult(a, r, display, catchUp));
+    }
+
+    /// <summary>書き込みが終わるまで待つ（サイズが2回続けて同じ、かつデータが最後まで揃っている）。最大5分。</summary>
+    private static async Task<bool> WaitForCompleteAsync(string path, CancellationToken token)
+    {
+        long last = -1;
+        for (int i = 0; i < 300; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                if (!File.Exists(path)) return false;
+                long len = new FileInfo(path).Length;
+                if (len > 0 && len == last && ImageLoader.IsComplete(path)) return true;
+                last = len;
+            }
+            catch (IOException) { }
+            await Task.Delay(1000, token);
+        }
+        return false;
+    }
+}

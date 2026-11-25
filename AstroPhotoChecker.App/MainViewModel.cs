@@ -1,0 +1,301 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AstroPhotoChecker.App.Services;
+using AstroPhotoChecker.Core.Analysis;
+using AstroPhotoChecker.Core.Checks;
+
+namespace AstroPhotoChecker.App;
+
+/// <summary>画面に表示中のフレーム（拡大ウィンドウと共有する）。</summary>
+public sealed record ShownFrame(BitmapSource Bitmap, FrameAnalysis? Analysis, EvaluationResult? Evaluation, bool IsLatest);
+
+public partial class MainViewModel : ObservableObject, IDisposable
+{
+    private const int MaxHistory = 1000;
+
+    private readonly AlarmPlayer _alarm = new();
+    private FrameMonitor? _monitor;
+    private ShownFrame? _latest;
+
+    public MainViewModel()
+    {
+        Settings = SettingsStore.LoadApp();
+        FolderText = Settings.WatchFolder;
+        _alarm.Error += m => Ui(() => StatusMessage = m);
+        InitializeGraph();
+    }
+
+    public AppSettings Settings { get; private set; }
+
+    public ObservableCollection<HistoryItem> History { get; } = new();
+
+    [ObservableProperty] private string folderText = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(StartStopText))] private bool isMonitoring;
+    public string StartStopText => IsMonitoring ? "監視停止" : "監視開始";
+
+    // 状態バナー
+    [ObservableProperty] private CheckLevel? statusLevel;
+    [ObservableProperty] private string statusTitle = "待機中";
+    [ObservableProperty] private string statusReason = "撮影フォルダを指定して「監視開始」を押してください";
+    [ObservableProperty] private bool alarmActive;
+    [ObservableProperty] private string statusMessage = "";
+    [ObservableProperty] private bool connected = true;
+    [ObservableProperty] private int queueLength;
+
+    // 撮影の情報（最新のフレーム）
+    [ObservableProperty] private string objectText = "-";
+    [ObservableProperty] private string filterText = "-";
+    [ObservableProperty] private string exposureText = "-";
+    [ObservableProperty] private string fwhmText = "-";
+    [ObservableProperty] private string starsText = "-";
+    [ObservableProperty] private string elongationText = "-";
+    [ObservableProperty] private string backgroundText = "-";
+    [ObservableProperty] private string altitudeText = "-";
+    [ObservableProperty] private string countText = "0";
+    [ObservableProperty] private string countDetailText = "";
+    [ObservableProperty] private string totalExposureText = "";
+    [ObservableProperty] private string referenceText = "-";
+
+    // プレビュー
+    [ObservableProperty] private ShownFrame? shown;
+    [ObservableProperty] private string previewTitle = "最新";
+    [ObservableProperty] private string previewTimeText = "";
+
+    partial void OnShownChanged(ShownFrame? value)
+        => PreviewTimeText = value?.Analysis is { } a ? $"{Jst.FromUtc(a.Capture.ObservationTimeUtc):HH:mm:ss} JST" : "";
+    [ObservableProperty] private bool isViewingSelected;
+    [ObservableProperty] private int newWhileSelected;
+    [ObservableProperty] private HistoryItem? selectedHistory;
+
+    private int _frames, _cautions, _warnings;
+    private double _exposureAll, _exposureGood;
+
+    partial void OnSelectedHistoryChanged(HistoryItem? value)
+    {
+        if (value == null) return;
+        ShowHistoryItem(value);
+    }
+
+    [RelayCommand]
+    private void StartStop()
+    {
+        if (IsMonitoring) StopMonitoring();
+        else StartMonitoring();
+    }
+
+    public void StartMonitoring()
+    {
+        var folder = FolderText.Trim();
+        if (folder.Length == 0 || !Directory.Exists(folder))
+        {
+            StatusMessage = "撮影フォルダが見つかりません";
+            return;
+        }
+        Settings.WatchFolder = folder;
+        SettingsStore.SaveApp(Settings);
+
+        History.Clear();
+        ResetGraph();
+        _frames = _cautions = _warnings = 0;
+        _exposureAll = _exposureGood = 0;
+        UpdateCounts();
+        _latest = null;
+        Shown = null;
+        ReturnToLatest();
+
+        _monitor = new FrameMonitor(Settings);
+        _monitor.FrameProcessed += r => Ui(() => OnFrame(r));
+        _monitor.Message += m => Ui(() => StatusMessage = $"{Jst.Now:HH:mm:ss} {m}");
+        _monitor.ConnectionChanged += ok => Ui(() =>
+        {
+            Connected = ok;
+            if (!ok) SetBanner(CheckLevel.Caution, "データ待ち（接続なし）", "撮影フォルダに接続できません。復帰したら続きから処理します");
+        });
+        _monitor.QueueLengthChanged += n => Ui(() => QueueLength = n);
+        _monitor.Start(folder);
+        IsMonitoring = true;
+        SetBanner(null, "監視中", "新しいフレームを待っています");
+    }
+
+    public void StopMonitoring()
+    {
+        _monitor?.Dispose();
+        _monitor = null;
+        IsMonitoring = false;
+        StopAlarm();
+        SetBanner(null, "停止中", "監視を停止しました");
+    }
+
+    private void OnFrame(FrameResult fr)
+    {
+        var a = fr.Analysis;
+        var r = fr.Evaluation;
+        var item = new HistoryItem(a, r);
+        History.Insert(0, item);
+        while (History.Count > MaxHistory) History.RemoveAt(History.Count - 1);
+
+        _frames++;
+        if (r.Level == CheckLevel.Caution) _cautions++;
+        if (r.Level == CheckLevel.Warning) _warnings++;
+        double exp = a.Capture.ExposureSec ?? 0;
+        _exposureAll += exp;
+        if (r.Level != CheckLevel.Warning) _exposureGood += exp;
+        UpdateCounts();
+        UpdateInfo(a);
+        AddGraphPoint(a, r);
+
+        var bmp = ToBitmap(fr.Display);
+        _latest = new ShownFrame(bmp, a, r, true);
+        if (IsViewingSelected) NewWhileSelected++;
+        else Shown = _latest;
+
+        var groupRef = _monitor?.ReferenceOf(r.FilterGroup);
+        ReferenceText = groupRef == null ? "-" : $"{Path.GetFileName(groupRef.FilePath)}（{r.FilterGroup}）";
+
+        // 既存フレームの判定中（追いつき中）は警告音を鳴らさない
+        var levelText = r.Level switch { CheckLevel.Warning => "警告", CheckLevel.Caution => "注意", _ => "正常" };
+        var reasons = item.Reasons;
+        SetBanner(r.Level, r.IsReference && r.Level == CheckLevel.Normal ? "正常（基準）" : levelText,
+                  reasons.Length > 0 ? reasons : $"{item.TimeText} のフレームに問題はありません");
+        if (!fr.IsCatchUp) MaybeAlarm(r.Level);
+    }
+
+    private void UpdateCounts()
+    {
+        CountText = _frames.ToString();
+        CountDetailText = $"注意 {_cautions}  警告 {_warnings}";
+        TotalExposureText = $"採用 {_exposureGood / 60:F0} 分 / 全 {_exposureAll / 60:F0} 分";
+    }
+
+    private void UpdateInfo(FrameAnalysis a)
+    {
+        var c = a.Capture;
+        ObjectText = c.Object ?? (c.ObjectRaDeg is { } ra && c.ObjectDecDeg is { } dec ? $"RA {ra / 15:F2}h  Dec {dec:+0.0;-0.0}°" : "-");
+        FilterText = c.FilterGroup;
+        ExposureText = c.ExposureSec is { } e ? $"{e:0.#} s" + (c.Gain is { } g ? $"  Gain {g:0}" : "") + (c.SensorTempC is { } t ? $"  {t:0.0}℃" : "") : "-";
+        FwhmText = a.FwhmArcsec is { } s ? $"{s:F2}\"（{a.FwhmPx:F1} px）" : $"{a.FwhmPx:F1} px";
+        StarsText = $"{a.StarCount}";
+        ElongationText = $"{a.Elongation:F2}（向きのそろい {a.AngleConsistency:F2}）";
+        BackgroundText = $"{a.Background * 100:F1}%";
+        AltitudeText = c.AltitudeDeg is { } alt ? $"{alt:F0}°" + (FrameEvaluator.AirmassOf(a) is { } x ? $"（エアマス {x:F2}）" : "") : "-";
+    }
+
+    private void SetBanner(CheckLevel? level, string title, string reason)
+    {
+        StatusLevel = level;
+        StatusTitle = title;
+        StatusReason = reason;
+    }
+
+    private void MaybeAlarm(CheckLevel level)
+    {
+        if (!Settings.SoundEnabled) return;
+        bool ring = level == CheckLevel.Warning || (level == CheckLevel.Caution && Settings.SoundOnCaution);
+        if (!ring) return;
+        AlarmActive = true;
+        // 確認済みでも、新しいフレームで問題が判定されたら鳴らし直す（TimelapseChecker と同じ）
+        _alarm.Start(Settings.SoundFilePath, Settings.RepeatSeconds);
+        RequestAttention?.Invoke();
+    }
+
+    /// <summary>警告時にウィンドウを前面に出す。</summary>
+    public event Action? RequestAttention;
+
+    [RelayCommand]
+    private void Acknowledge() => StopAlarm();
+
+    private void StopAlarm()
+    {
+        _alarm.Stop();
+        AlarmActive = false;
+    }
+
+    [RelayCommand]
+    private void UseLatestAsReference()
+    {
+        var item = History.FirstOrDefault();
+        if (item == null || _monitor == null) return;
+        if (_monitor.SetReference(item.Path))
+        {
+            ReferenceText = $"{item.FileName}（{item.Evaluation.FilterGroup}）";
+            StatusMessage = $"{Jst.Now:HH:mm:ss} 基準を {item.FileName} にしました";
+        }
+    }
+
+    [RelayCommand]
+    private void UseSelectedAsReference()
+    {
+        var item = SelectedHistory;
+        if (item == null || _monitor == null) return;
+        if (_monitor.SetReference(item.Path))
+        {
+            ReferenceText = $"{item.FileName}（{item.Evaluation.FilterGroup}）";
+            StatusMessage = $"{Jst.Now:HH:mm:ss} 基準を {item.FileName} にしました";
+        }
+    }
+
+    private int _renderVersion;
+
+    private async void ShowHistoryItem(HistoryItem item)
+    {
+        IsViewingSelected = true;
+        PreviewTitle = "選択";
+        int version = ++_renderVersion;
+        var monitor = _monitor ?? new FrameMonitor(Settings);
+        var disp = await Task.Run(() => monitor.Render(item.Path));
+        if (version != _renderVersion || disp == null) return;
+        Shown = new ShownFrame(ToBitmap(disp), item.Analysis, item.Evaluation, false);
+    }
+
+    [RelayCommand]
+    private void ReturnToLatest()
+    {
+        _renderVersion++;
+        IsViewingSelected = false;
+        NewWhileSelected = 0;
+        PreviewTitle = "最新";
+        SelectedHistory = null;
+        if (_latest != null) Shown = _latest;
+    }
+
+    public void ReloadSettings(AppSettings s)
+    {
+        Settings = s;
+        SettingsStore.SaveApp(s);
+        RefreshGraph();
+        if (IsMonitoring) StatusMessage = "設定を保存しました（判定の閾値・監視の設定は、監視を開始し直すと反映されます）";
+    }
+
+    public void SaveFolderSetting()
+    {
+        Settings.WatchFolder = FolderText.Trim();
+        SettingsStore.SaveApp(Settings);
+    }
+
+    private static BitmapSource ToBitmap(DisplayImage d)
+    {
+        var fmt = d.Channels == 3 ? PixelFormats.Bgr24 : PixelFormats.Gray8;
+        var bmp = BitmapSource.Create(d.Width, d.Height, 96, 96, fmt, null, d.Pixels, d.Width * d.Channels);
+        bmp.Freeze();
+        return bmp;
+    }
+
+    private static void Ui(Action a)
+    {
+        var app = Application.Current;
+        if (app == null) return;
+        if (app.Dispatcher.CheckAccess()) a();
+        else app.Dispatcher.BeginInvoke(a);
+    }
+
+    public void Dispose()
+    {
+        _monitor?.Dispose();
+        _alarm.Stop();
+    }
+}

@@ -1,0 +1,135 @@
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using AstroPhotoChecker.Core.Checks;
+using AstroPhotoChecker.Core.Imaging;
+
+namespace AstroPhotoChecker.App.Services;
+
+public static class AppPaths
+{
+    // %AppData% はパッケージ仮想化の対象になり実体が変わることがあるため、
+    // TimelapseChecker と同様に exe と同じ場所の settings/ に保存する（Git 管理外）。
+    public static string SettingsDirectory
+    {
+        get
+        {
+            var dir = Path.Combine(AppContext.BaseDirectory, "settings");
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+    }
+
+    /// <summary>観測地（個人情報）。アプリの設定とは別ファイルにする。</summary>
+    public static string SiteFile => Path.Combine(SettingsDirectory, "site.json");
+
+    /// <summary>撮影ソフトのヘッダー対応表の上書き（任意）。</summary>
+    public static string HeaderMapFile => Path.Combine(SettingsDirectory, "header_map.json");
+}
+
+/// <summary>アプリの設定（settings/app_settings.json）。観測地はここに入れない。</summary>
+public class AppSettings
+{
+    /// <summary>監視する撮影フォルダ（N.I.N.A の PC の共有フォルダなど）。</summary>
+    public string WatchFolder { get; set; } = "";
+    /// <summary>判定する拡張子（; 区切り）。</summary>
+    public string Extensions { get; set; } = ".fits;.fit;.fts;.xisf;.tif;.tiff";
+    /// <summary>サブフォルダも監視する（N.I.N.A で対象・フィルターごとにフォルダを分けている場合）。</summary>
+    public bool Recursive { get; set; } = true;
+    /// <summary>監視開始時にフォルダ内の既存のフレームも判定する（途中から監視を始めたとき用）。</summary>
+    public bool ProcessExistingFiles { get; set; } = true;
+    /// <summary>フォルダを見に行く間隔（秒）。ネットワーク越しでは変更通知が抜けやすいので、こちらが主。</summary>
+    public int PollSeconds { get; set; } = 3;
+    /// <summary>判定結果を撮影フォルダの AstroPhotoChecker.frames.jsonl に記録する。</summary>
+    public bool WriteJournal { get; set; } = true;
+    public bool AutoStart { get; set; } = false;
+
+    public bool SoundEnabled { get; set; } = true;
+    public bool SoundOnCaution { get; set; } = false;
+    public string SoundFilePath { get; set; } = "";
+    public int RepeatSeconds { get; set; } = 10;
+
+    /// <summary>配信用レイアウトで起動する。</summary>
+    public bool StreamLayout { get; set; } = false;
+    /// <summary>配信用レイアウトのウィンドウの幅・高さ・位置（物理ピクセル）。配信画面でこの PC の画面が映る範囲に合わせる。高さ 0 は作業領域いっぱい、位置が負なら水平中央・上端。</summary>
+    public int StreamWindowWidth { get; set; } = 646;
+    public int StreamWindowHeight { get; set; } = 1032;
+    public int StreamWindowLeft { get; set; } = -1;
+    public int StreamWindowTop { get; set; } = -1;
+    /// <summary>配信用レイアウトの文字の大きさの倍率。</summary>
+    public double StreamFontScale { get; set; } = 1.0;
+
+    /// <summary>拡大ウィンドウを表示するモニター（0 から。範囲外ならメインウィンドウと同じモニター）。</summary>
+    public int EnlargeMonitorIndex { get; set; } = -1;
+    /// <summary>拡大ウィンドウで検出した星の印を表示する。</summary>
+    public bool EnlargeShowStars { get; set; } = false;
+    /// <summary>拡大ウィンドウでファイル名・時刻・判定を表示する。</summary>
+    public bool EnlargeShowInfo { get; set; } = true;
+
+    /// <summary>表示用ストレッチ（判定には影響しない）。</summary>
+    public StretchMode StretchMode { get; set; } = StretchMode.Auto;
+    public bool StretchLinked { get; set; } = false;
+    public double StretchTarget { get; set; } = 0.25;
+    /// <summary>基準画像と同じストレッチの値で表示する（背景の明るさの違いが見える）。</summary>
+    public bool StretchSameAsReference { get; set; } = false;
+
+    public CheckThresholds Thresholds { get; set; } = new();
+
+    public StretchSettings ToStretchSettings() => new()
+    {
+        Mode = StretchMode,
+        Linked = StretchLinked,
+        TargetBackground = StretchTarget,
+    };
+}
+
+public class WindowSettings
+{
+    public double Left { get; set; } = double.NaN;
+    public double Top { get; set; } = double.NaN;
+    public double Width { get; set; } = 1280;
+    public double Height { get; set; } = 900;
+    public bool Maximized { get; set; }
+    public double HistoryHeight { get; set; } = 220;
+}
+
+public static class SettingsStore
+{
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
+    };
+
+    private static string AppFile => Path.Combine(AppPaths.SettingsDirectory, "app_settings.json");
+    private static string WindowFile => Path.Combine(AppPaths.SettingsDirectory, "window_settings.json");
+
+    public static AppSettings LoadApp() => Load<AppSettings>(AppFile);
+    public static void SaveApp(AppSettings s) => Save(AppFile, s);
+    public static WindowSettings LoadWindow() => Load<WindowSettings>(WindowFile);
+    public static void SaveWindow(WindowSettings s) => Save(WindowFile, s);
+
+    private static T Load<T>(string path) where T : new()
+    {
+        try
+        {
+            if (File.Exists(path)) return JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) ?? new T();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // 壊れた設定は既定値で起動し、元のファイルは残しておく
+            try { File.Copy(path, path + ".broken", true); } catch (IOException) { }
+        }
+        return new T();
+    }
+
+    private static void Save<T>(string path, T value)
+    {
+        var tmp = path + ".tmp";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(value, Options));
+        File.Move(tmp, path, true);
+    }
+}

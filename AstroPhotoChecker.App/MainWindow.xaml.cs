@@ -1,0 +1,261 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using AstroPhotoChecker.App.Services;
+
+namespace AstroPhotoChecker.App;
+
+public partial class MainWindow : Window
+{
+    private readonly MainViewModel _vm = new();
+    private readonly WindowSettings _windowSettings = SettingsStore.LoadWindow();
+    private EnlargeWindow? _enlarge;
+    private bool _isStream;
+
+    /// <summary>グラフの列数（標準は縦1列、配信用は狭いので 2×2）。</summary>
+    public static readonly DependencyProperty ChartColumnsProperty =
+        DependencyProperty.Register(nameof(ChartColumns), typeof(int), typeof(MainWindow), new PropertyMetadata(1));
+
+    public int ChartColumns
+    {
+        get => (int)GetValue(ChartColumnsProperty);
+        set => SetValue(ChartColumnsProperty, value);
+    }
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        DataContext = _vm;
+        _vm.RequestAttention += BringToFront;
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.Shown)) _enlarge?.ShowFrame(_vm.Shown);
+        };
+
+        ApplyBounds();
+        Loaded += (_, _) =>
+        {
+            ApplyLayout(_vm.Settings.StreamLayout);
+            _vm.RefreshGraph();
+            if (_vm.Settings.AutoStart && _vm.FolderText.Length > 0) _vm.StartMonitoring();
+        };
+        Closing += (_, _) => SaveBounds();
+        Closed += (_, _) =>
+        {
+            _enlarge?.Close();
+            _vm.Dispose();
+        };
+    }
+
+    // ── レイアウト ─────────────────────────────────────────
+
+    /// <summary>
+    /// 標準レイアウトと配信用レイアウトを切り替える（TimelapseChecker と同じ方式）。
+    /// 標準：左に状態・情報・プレビュー、右にグラフと判定履歴。
+    /// 配信用：縦1列（プレビュー → 状態 → 情報 → グラフ → 履歴）。フォルダ欄は隠す（パスを映さないため）。
+    /// </summary>
+    private void ApplyLayout(bool stream)
+    {
+        if (!_isStream && stream) SaveBounds();
+        _isStream = stream;
+        _vm.Settings.StreamLayout = stream;
+        SettingsStore.SaveApp(_vm.Settings);
+
+        var rows = MainArea.RowDefinitions;
+        rows.Clear();
+        if (stream)
+        {
+            MainCol0.Width = new GridLength(1, GridUnitType.Star);
+            MainCol1.Width = new GridLength(0);
+            MainCol2.Width = new GridLength(0);
+            // 狭い枠でも各部が消えないよう、プレビュー・グラフ・履歴は比率で分ける（最小の高さあり）
+            rows.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 90 });   // プレビュー
+            rows.Add(new RowDefinition { Height = GridLength.Auto });                                       // 状態
+            rows.Add(new RowDefinition { Height = GridLength.Auto });                                       // 情報
+            rows.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 160 });  // グラフ
+            rows.Add(new RowDefinition { Height = new GridLength(6) });                                     // 区切り
+            rows.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 80 });   // 履歴
+            Place(PreviewPanel, 0, 0); PreviewPanel.Margin = new Thickness(0, 0, 0, 8);
+            Place(BannerPanel, 1, 0);
+            Place(InfoPanel, 2, 0);
+            Place(ChartsPanel, 3, 0);
+            Place(HistorySplitter, 4, 0);
+            Place(HistoryPanel, 5, 0);
+            TopBar.Visibility = Visibility.Collapsed;
+            UseLatestButton.Content = "最新を基準に";
+            LayoutToggleButton.Content = "標準";
+            _vm.CompactGraph = true;
+            ChartColumns = 2;
+            MainArea.LayoutTransform = _vm.Settings.StreamFontScale is > 0.5 and < 3 and not 1.0
+                ? new ScaleTransform(_vm.Settings.StreamFontScale, _vm.Settings.StreamFontScale) : null;
+            PlaceStreamWindow();
+            RefreshGraphLater();
+        }
+        else
+        {
+            MainCol0.Width = new GridLength(480);
+            MainCol1.Width = new GridLength(10);
+            MainCol2.Width = new GridLength(1, GridUnitType.Star);
+            rows.Add(new RowDefinition { Height = GridLength.Auto });
+            rows.Add(new RowDefinition { Height = GridLength.Auto });
+            rows.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            rows.Add(new RowDefinition { Height = new GridLength(6) });
+            rows.Add(new RowDefinition { Height = new GridLength(_windowSettings.HistoryHeight) });
+            Place(BannerPanel, 0, 0);
+            Place(InfoPanel, 1, 0);
+            Place(PreviewPanel, 2, 0, rowSpan: 3); PreviewPanel.Margin = new Thickness(0);
+            Place(ChartsPanel, 0, 2, rowSpan: 3);
+            Place(HistorySplitter, 3, 2);
+            Place(HistoryPanel, 4, 2);
+            TopBar.Visibility = Visibility.Visible;
+            UseLatestButton.Content = "最新を基準にする";
+            LayoutToggleButton.Content = "配信用レイアウト";
+            _vm.CompactGraph = false;
+            ChartColumns = 1;
+            MainArea.LayoutTransform = null;
+            ApplyBounds();
+            RefreshGraphLater();
+        }
+    }
+
+    // レイアウトを変えたあと、実際の大きさが決まってからグラフを描き直す（大きさ 0 のまま描かれるのを避ける）
+    private void RefreshGraphLater()
+        => Dispatcher.BeginInvoke(new Action(_vm.RefreshGraph), System.Windows.Threading.DispatcherPriority.Loaded);
+
+    private static void Place(UIElement e, int row, int col, int rowSpan = 1)
+    {
+        Grid.SetRow(e, row);
+        Grid.SetColumn(e, col);
+        Grid.SetRowSpan(e, rowSpan);
+    }
+
+    /// <summary>
+    /// 配信用レイアウトの位置とサイズ。配信画面でこの PC の画面が映る範囲に合わせて、物理ピクセルで指定する。
+    /// </summary>
+    private void PlaceStreamWindow()
+    {
+        WindowState = WindowState.Normal;
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (scale <= 0) scale = 1;
+        var work = SystemParameters.WorkArea;
+        var s = _vm.Settings;
+        double w = Math.Min(s.StreamWindowWidth > 0 ? s.StreamWindowWidth / scale : 646 / scale, work.Width);
+        double h = Math.Min(s.StreamWindowHeight > 0 ? s.StreamWindowHeight / scale : work.Height, work.Height);
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Width = w;
+        Height = h;
+        Left = s.StreamWindowLeft >= 0 ? s.StreamWindowLeft / scale : work.Left + (work.Width - w) / 2;
+        Top = s.StreamWindowTop >= 0 ? s.StreamWindowTop / scale : work.Top;
+    }
+
+    private void ApplyBounds()
+    {
+        var b = _windowSettings;
+        WindowState = WindowState.Normal;
+        Width = Math.Max(MinWidth, b.Width);
+        Height = Math.Max(MinHeight, b.Height);
+        if (!double.IsNaN(b.Left) && !double.IsNaN(b.Top))
+        {
+            // 画面外に出ていたら戻す
+            var vs = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            if (vs.Contains(new Point(b.Left + 40, b.Top + 20)))
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = b.Left;
+                Top = b.Top;
+            }
+        }
+        if (b.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SaveBounds()
+    {
+        if (!_isStream)
+        {
+            var r = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+            _windowSettings.Left = r.Left;
+            _windowSettings.Top = r.Top;
+            _windowSettings.Width = r.Width;
+            _windowSettings.Height = r.Height;
+            _windowSettings.Maximized = WindowState == WindowState.Maximized;
+            if (MainArea.RowDefinitions.Count == 5) _windowSettings.HistoryHeight = MainArea.RowDefinitions[4].ActualHeight;
+        }
+        SettingsStore.SaveWindow(_windowSettings);
+    }
+
+    private void LayoutToggle_Click(object sender, RoutedEventArgs e) => ApplyLayout(!_isStream);
+
+    // ── 操作 ─────────────────────────────────────────
+
+    private void Browse_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "撮影フォルダを選択" };
+        if (System.IO.Directory.Exists(_vm.FolderText)) dlg.InitialDirectory = _vm.FolderText;
+        if (dlg.ShowDialog(this) != true) return;
+        _vm.FolderText = dlg.FolderName;
+        RestartIfMonitoring();
+    }
+
+    private void FolderBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) RestartIfMonitoring();
+    }
+
+    private void FolderBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (_vm.FolderText.Trim() != _vm.Settings.WatchFolder) RestartIfMonitoring();
+    }
+
+    /// <summary>フォルダ欄を変えたら、監視中なら新しいフォルダで監視し直す（TimelapseChecker と同じ）。</summary>
+    private void RestartIfMonitoring()
+    {
+        if (_vm.IsMonitoring)
+        {
+            _vm.StopMonitoring();
+            _vm.StartMonitoring();
+        }
+        else _vm.SaveFolderSetting();
+    }
+
+    private void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var w = new SettingsWindow(_vm.Settings) { Owner = this };
+        if (w.ShowDialog() == true)
+        {
+            _vm.ReloadSettings(w.Result);
+            if (_isStream) ApplyLayout(true);
+        }
+    }
+
+    private void Preview_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm.Shown == null) return;
+        // 拡大ウィンドウは1つだけを使い回す（hdmi_capture_cs と同じ）
+        if (_enlarge == null)
+        {
+            _enlarge = new EnlargeWindow(_vm.Settings) { Owner = this };
+            _enlarge.Closed += (_, _) => _enlarge = null;
+            _enlarge.Show();
+        }
+        else _enlarge.Activate();
+        _enlarge.ShowFrame(_vm.Shown);
+    }
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && _vm.IsViewingSelected)
+        {
+            _vm.ReturnToLatestCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void BringToFront()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+    }
+}

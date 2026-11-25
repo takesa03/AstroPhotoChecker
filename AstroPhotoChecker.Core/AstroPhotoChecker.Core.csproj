@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>AstroPhotoChecker.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="OpenCvSharp4" Version="4.11.0.20250507" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.11.0.20250507" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AstroPhotoChecker.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 撮影ソフトごとのヘッダー項目の対応表（既定値）。設定フォルダの header_map.json で上書きできる -->
+    <EmbeddedResource Include="Resources\header_map.json" LogicalName="AstroPhotoChecker.Core.header_map.json" />
+  </ItemGroup>
+
+</Project>

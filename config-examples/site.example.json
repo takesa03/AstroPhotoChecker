@@ -1,0 +1,8 @@
+{
+  "_comment": "観測地の見本。実際の値は実行ファイルの横の settings/site.json に保存する（Git 管理外）。ここにはダミーの値だけを書くこと。",
+  "Name": "My Observatory",
+  "LatitudeDeg": 0.0,
+  "LongitudeDeg": 0.0,
+  "ElevationM": 0.0,
+  "PreferHeaderSite": false
+}

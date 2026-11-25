@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="AstroPhotoChecker.Core/AstroPhotoChecker.Core.csproj" />
+  <Project Path="AstroPhotoChecker.Cli/AstroPhotoChecker.Cli.csproj" />
+  <Project Path="AstroPhotoChecker.Tests/AstroPhotoChecker.Tests.csproj" />
+</Solution>

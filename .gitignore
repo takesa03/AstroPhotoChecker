@@ -1,0 +1,28 @@
+## Build results
+[Bb]in/
+[Oo]bj/
+publish/
+.vs/
+.vscode/
+
+## User-specific files
+*.user
+*.suo
+*_wpftmp.csproj
+
+## 実写の撮影データ（大容量・FITS ヘッダーに観測地の緯度経度を含むため管理対象外）
+参考/
+testdata/
+
+## 実行時に生成される設定・ログ（観測地 site.json を含む）
+settings/
+site.json
+*.local.json
+*.log
+
+## 表示用キャッシュ・CLI の出力
+.apc_cache/
+out/
+
+## Windowsが生成するサムネイルキャッシュ
+Thumbs.db

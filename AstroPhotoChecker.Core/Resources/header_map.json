@@ -1,0 +1,58 @@
+{
+  "_comment": "撮影ソフトごとのヘッダー項目の対応表。各項目は候補のキーワードを先頭から順に探す。profiles は match（ソフト名に含まれる文字列）で選び、default の候補の前に追加される。",
+  "default": {
+    "ImageType": [ "IMAGETYP", "FRAMETYP", "FRAME" ],
+    "DateObsUtc": [ "DATE-OBS", "DATE_OBS" ],
+    "DateAvgUtc": [ "DATE-AVG" ],
+    "DateLocal": [ "DATE-LOC" ],
+    "MjdObs": [ "MJD-OBS" ],
+    "ExposureSec": [ "EXPTIME", "EXPOSURE" ],
+    "Gain": [ "GAIN", "ISOSPEED", "ISO" ],
+    "Offset": [ "OFFSET", "BLKLEVEL" ],
+    "SensorTempC": [ "CCD-TEMP", "CCD_TEMP", "SENSOR-TEMP", "TEMPERAT" ],
+    "SetTempC": [ "SET-TEMP", "SET_TEMP" ],
+    "ReadoutMode": [ "READOUTM" ],
+    "Filter": [ "FILTER", "FILTER1" ],
+    "Camera": [ "INSTRUME", "CAMERA" ],
+    "Telescope": [ "TELESCOP" ],
+    "FocalLengthMm": [ "FOCALLEN", "FOCAL" ],
+    "FocalRatio": [ "FOCRATIO" ],
+    "PixelSizeXUm": [ "XPIXSZ", "PIXSIZE1", "PIXSIZE" ],
+    "PixelSizeYUm": [ "YPIXSZ", "PIXSIZE2", "PIXSIZE" ],
+    "BinX": [ "XBINNING", "BINNING" ],
+    "BinY": [ "YBINNING", "BINNING" ],
+    "Object": [ "OBJECT" ],
+    "MountRa": [ "RA", "TELRA" ],
+    "MountDec": [ "DEC", "TELDEC" ],
+    "ObjectRa": [ "OBJCTRA" ],
+    "ObjectDec": [ "OBJCTDEC" ],
+    "ObjectRotationDeg": [ "OBJCTROT" ],
+    "AltitudeDeg": [ "CENTALT", "OBJCTALT" ],
+    "AzimuthDeg": [ "CENTAZ", "OBJCTAZ" ],
+    "Airmass": [ "AIRMASS" ],
+    "PierSide": [ "PIERSIDE" ],
+    "SiteLatDeg": [ "SITELAT", "OBSLAT", "LAT-OBS" ],
+    "SiteLonDeg": [ "SITELONG", "OBSLONG", "LONG-OBS" ],
+    "SiteElevM": [ "SITEELEV", "ALT-OBS" ],
+    "FocusPosition": [ "FOCPOS", "FOCUSPOS" ],
+    "FocusTempC": [ "FOCTEMP", "FOCUSTEM" ],
+    "Software": [ "SWCREATE", "CREATOR", "PROGRAM" ]
+  },
+  "profiles": [
+    {
+      "name": "N.I.N.A",
+      "match": [ "N.I.N.A" ],
+      "keys": { }
+    },
+    {
+      "name": "StellaShot",
+      "match": [ "StellaShot" ],
+      "keys": { }
+    },
+    {
+      "name": "SharpCap",
+      "match": [ "SharpCap" ],
+      "keys": { }
+    }
+  ]
+}

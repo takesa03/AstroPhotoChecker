@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
+using AstroPhotoChecker.Core.Analysis;
 using AstroPhotoChecker.Core.Capture;
+using AstroPhotoChecker.Core.Checks;
 using AstroPhotoChecker.Core.Imaging;
 using AstroPhotoChecker.Core.Session;
+using AstroPhotoChecker.Core.Storage;
 using AstroPhotoChecker.Core.Synthetic;
 
 // AstroPhotoChecker の検証用 CLI（apc）。元画像には書き込まない。
@@ -37,6 +40,7 @@ try
         "preview" => Preview(),
         "synth" => Synth(),
         "complete" => Complete(),
+        "check" => Check(),
         _ => Unknown(),
     };
 }
@@ -68,6 +72,12 @@ void PrintUsage()
           synth -o <folder> [--size 1600x1072] [--bayer RGGB]
                                          合成星野画像のセット（正常・流れ・二重像・ずれ・衛星・雲）を作る
           complete <file>...             ファイルが最後まで書き込まれているかを確認
+          check <folder> [-r]            撮影時刻順に星を計測して判定し、記録（frames.jsonl・CSV）を書く
+               [--no-write]              記録を書かない
+               [--out <dir>]             記録の出力先（既定は撮影フォルダ）
+               [--reference <file>]      基準フレームを指定する（既定は各グループの最初のフレーム）
+               [--best-of <N>]           各グループの最初の N 枚から最良のフレームを基準にする（撮影後の一括判定用）
+               [--stars]                 星ごとの計測値も表示する（1枚目のみ）
         """);
 }
 
@@ -223,6 +233,80 @@ int Complete()
 {
     foreach (var p in rest)
         Console.WriteLine($"{(ImageLoader.IsComplete(p) ? "完了  " : "未完了")}  {Path.GetFileName(p)}");
+    return 0;
+}
+
+int Check()
+{
+    bool recursive = Flag("-r");
+    bool noWrite = Flag("--no-write");
+    bool showStars = Flag("--stars");
+    var refPath = Opt("--reference");
+    int bestOf = int.Parse(Opt("--best-of") ?? "0");
+    var outDir = Opt("--out");
+    if (rest.Count != 1) { Console.Error.WriteLine("フォルダを1つ指定してください"); return 1; }
+    var folder = rest[0];
+    var cat = FrameCatalog.Scan(folder, new CatalogOptions { Recursive = recursive });
+    var analyzer = new FrameAnalyzer();
+    var evaluator = new FrameEvaluator();
+    var journal = new FrameJournal(outDir ?? folder);
+
+    if (refPath != null)
+    {
+        var ra = analyzer.Analyze(refPath);
+        evaluator.SetReference(ra);
+        Console.WriteLine($"基準: {Path.GetFileName(refPath)}（{ra.Capture.FilterGroup}）");
+    }
+
+    var cache = new Dictionary<string, FrameAnalysis>(StringComparer.OrdinalIgnoreCase);
+    FrameAnalysis AnalyzeCached(string p) => cache.TryGetValue(p, out var x) ? x : cache[p] = analyzer.Analyze(p);
+    if (bestOf > 0 && refPath == null)
+    {
+        foreach (var (group, frames) in cat.ByFilterGroup())
+        {
+            var best = FrameEvaluator.ChooseBestReference(frames.Take(bestOf).Select(f => AnalyzeCached(f.Path)));
+            if (best == null) continue;
+            evaluator.SetReference(best);
+            Console.WriteLine($"基準（{group}、最初の {bestOf} 枚から選択）: {Path.GetFileName(best.FilePath)}");
+        }
+    }
+
+    Console.WriteLine($"{cat.Frames.Count} ファイル、区切り {cat.Segments.Count}");
+    Console.WriteLine("時刻(UTC)  判定  区 グループ  星数  計測 FWHM(px)  (\")   HFR  離心率 伸び そろい 向き   背景    星の明るさ 時間 ファイル / 理由");
+    var records = new List<FrameRecord>();
+    int abnormal = 0;
+    bool first = true;
+    foreach (var f in cat.Frames)
+    {
+        if (!f.IsLight || f.Error != null) continue;
+        var a = AnalyzeCached(f.Path);
+        var refNow = evaluator.ReferenceOf(a.Capture.FilterGroup);
+        var r = refNow != null && string.Equals(refNow.FilePath, a.FilePath, StringComparison.OrdinalIgnoreCase)
+            ? new EvaluationResult { Level = CheckLevel.Normal, Reasons = ["基準フレーム"], FilterGroup = a.Capture.FilterGroup, IsReference = true, ReferenceFile = a.FilePath,
+                                     RatioToReference = new Dictionary<string, double>(), RatioToRecent = new Dictionary<string, double>() }
+            : evaluator.Evaluate(a);
+        if (r.Level != CheckLevel.Normal) abnormal++;
+        var rec = journal.CreateRecord(a, r, f.Segment);
+        records.Add(rec);
+        if (!noWrite) journal.Append(rec);
+        string lv = r.IsReference ? (r.Level == CheckLevel.Normal ? "基準" : "基準!") : r.Level switch { CheckLevel.Warning => "警告", CheckLevel.Caution => "注意", _ => "正常" };
+        Console.WriteLine($"{a.Capture.ObservationTimeUtc:HH:mm:ss}  {lv}  {f.Segment,2} {r.FilterGroup,-8} {a.StarCount,5} {a.MeasuredCount,4} {a.FwhmPx,6:F2} ({Fmt(a.FwhmArcsec, "F2"),5}) {a.HfrPx,5:F2}  {a.Eccentricity,4:F2}  {a.Elongation,4:F2} {a.AngleConsistency,4:F2} {a.MeanAngleDeg,5:F0}° {a.Background,7:F4} {a.MedianFlux,8:F4} {a.ElapsedMs,5}ms {Path.GetFileName(a.FilePath)}");
+        var shown = r.Reasons.Where(x => x != "基準フレーム").ToList();
+        if (shown.Count > 0) Console.WriteLine($"           └ {string.Join(" / ", shown)}");
+        if (showStars && first)
+        {
+            foreach (var s in a.Stars.Take(30))
+                Console.WriteLine($"    star x={s.X,7:F1} y={s.Y,7:F1} flux={s.Flux,9:F0} fwhm={s.FwhmMajor:F2}/{s.FwhmMinor:F2} beta={s.Beta:F2} angle={s.AngleDeg,4:F0} hfr={s.Hfr:F2} snr={s.Snr:F0} fit={s.Fitted}");
+        }
+        first = false;
+    }
+    Console.WriteLine($"判定 {records.Count} 枚中、注意・警告 {abnormal} 枚");
+    if (!noWrite)
+    {
+        var csv = Path.Combine(journal.Folder, "AstroPhotoChecker.frames.csv");
+        FrameJournal.ExportCsv(journal.ReadLatest(), csv);
+        Console.WriteLine($"記録: {FrameJournal.FileName}、{Path.GetFileName(csv)}");
+    }
     return 0;
 }
 

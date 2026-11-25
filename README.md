@@ -5,7 +5,7 @@
 
 計画と方針は [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) を参照してください。
 
-## 現在の状態（P0 土台）
+## 現在の状態（P0 土台・P1 星の計測）
 
 | 機能 | 内容 |
 |---|---|
@@ -18,6 +18,10 @@
 | デベイヤー | スーパーピクセル（表示・解析用）、OpenCV の双線形補間（原寸） |
 | ストレッチ | オート（STF 方式）・asinh・線形・手動、RGB リンク／チャンネル別、基準と同じ値での表示 |
 | 合成画像 | 正常・ディザリング・流れ・二重像・ドリフトと回転・人工衛星・雲・ピンボケ |
+| 背景 | タイルごとの σ クリップ中央値 ＋ 平面（勾配）の当てはめ、ノイズ、勾配の大きさと向き |
+| 星の計測 | 検出（平滑化画像の局所最大）、楕円 Moffat フィット（FWHM・β）、HFR、離心率・伸び・向き、明るい星のフラックス |
+| 判定 | フィルターのグループごとに基準と直近の正常フレームに対する比で判定（FWHM・伸び・星数・明るさ・背景）。基準自体が流れていれば注意 |
+| 記録 | 撮影フォルダに `AstroPhotoChecker.frames.jsonl`（追記、相対パス）と `AstroPhotoChecker.frames.csv` |
 
 ## 構成
 
@@ -41,6 +45,7 @@ dotnet run --project AstroPhotoChecker.Cli -c Release -- <command>
 | `preview <file> -o <out.png> [--mode auto\|linear\|asinh] [--linked] [--width 1600]` | ストレッチしたプレビュー |
 | `synth -o <folder> [--size 1600x1072] [--bayer RGGB]` | 合成星野画像のセット |
 | `complete <file>...` | 最後まで書き込まれているか |
+| `check <folder> [-r] [--no-write] [--reference <file>] [--best-of N] [--stars]` | 星を計測して判定し、記録を書く |
 
 ## ビルドとテスト
 

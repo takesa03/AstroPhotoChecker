@@ -229,6 +229,50 @@ public partial class MainWindow : Window
         }
     }
 
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        ExportButton.ContextMenu.PlacementTarget = ExportButton;
+        ExportButton.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+        ExportButton.ContextMenu.IsOpen = true;
+    }
+
+    private void ExportItem_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = _vm.CurrentFolder;
+        if (folder == null || _vm.History.Count == 0) { _vm.StatusMessage = "書き出す判定結果がありません（監視を開始してください）"; return; }
+        var kind = (string)((MenuItem)sender).Tag;
+        var (filter, ext, name) = kind switch
+        {
+            "dss" => ("DeepSkyStacker のファイルリスト|*.txt", ".txt", "dss_filelist.txt"),
+            "list" => ("テキスト|*.txt", ".txt", "accepted_frames.txt"),
+            "weights" => ("CSV|*.csv", ".csv", "frame_weights.csv"),
+            _ => ("HTML|*.html", ".html", "session_report.html"),
+        };
+        var dlg = new Microsoft.Win32.SaveFileDialog { Filter = filter, DefaultExt = ext, FileName = name, InitialDirectory = folder };
+        if (dlg.ShowDialog(this) != true) return;
+        try
+        {
+            var records = _vm.HistoryRecords(folder).Select(x => x.Record).ToList();
+            var rejected = _vm.Settings.CreateMover(folder).CurrentlyRejected();
+            var accepted = AstroPhotoChecker.Core.Storage.Exporters.Accepted(records, rejected);
+            switch (kind)
+            {
+                case "dss": AstroPhotoChecker.Core.Storage.Exporters.WriteDssList(dlg.FileName, folder, records, accepted); break;
+                case "list": AstroPhotoChecker.Core.Storage.Exporters.WriteList(dlg.FileName, folder, accepted); break;
+                case "weights": AstroPhotoChecker.Core.Storage.Exporters.WriteWeights(dlg.FileName, folder, accepted); break;
+                default:
+                    AstroPhotoChecker.Core.Storage.SessionReport.Write(dlg.FileName, System.IO.Path.GetFileName(folder.TrimEnd('\\', '/')), records, rejected);
+                    try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(dlg.FileName) { UseShellExecute = true }); } catch (Exception) { }
+                    break;
+            }
+            _vm.StatusMessage = $"{Jst.Now:HH:mm:ss} 書き出した: {System.IO.Path.GetFileName(dlg.FileName)}（採用 {accepted.Count} 枚 / 判定 {records.Count} 枚）";
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _vm.StatusMessage = $"書き出せません: {ex.Message}";
+        }
+    }
+
     private void Reject_Click(object sender, RoutedEventArgs e)
     {
         var folder = _vm.CurrentFolder;

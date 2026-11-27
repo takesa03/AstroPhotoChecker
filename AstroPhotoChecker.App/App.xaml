@@ -218,6 +218,37 @@
             </Style>
 
 
+            <!-- 右クリックなどのメニュー（ContextMenu）のダーク表示 -->
+            <Style TargetType="ContextMenu">
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ContextMenu">
+                            <Border Background="{StaticResource SectionBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="2">
+                                <StackPanel IsItemsHost="True"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style TargetType="MenuItem">
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="MenuItem">
+                            <Border x:Name="Bd" Padding="10,5" Background="Transparent">
+                                <ContentPresenter ContentSource="Header" RecognizesAccessKey="False"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsHighlighted" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- 選択欄（ComboBox）のダーク表示。標準のテンプレートは背景色の指定が効かないため、作り直す -->
             <ControlTemplate x:Key="DarkComboToggle" TargetType="ToggleButton">
                 <Border x:Name="Bd" Background="{StaticResource ControlBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="2">

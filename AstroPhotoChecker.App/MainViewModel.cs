@@ -298,6 +298,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (!ring) return;
         AlarmActive = true;
         // 確認済みでも、新しいフレームで問題が判定されたら鳴らし直す（TimelapseChecker と同じ）
+        _alarm.Configure(Settings.AlarmDevice, Settings.AlarmVolume);
         _alarm.Start(Settings.SoundFilePath, Settings.RepeatSeconds);
         RequestAttention?.Invoke();
     }

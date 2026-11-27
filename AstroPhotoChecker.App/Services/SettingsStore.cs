@@ -69,6 +69,10 @@ public class AppSettings
     public bool SoundOnCaution { get; set; } = false;
     public string SoundFilePath { get; set; } = "";
     public int RepeatSeconds { get; set; } = 10;
+    /// <summary>警告音を鳴らすデバイス（空なら既定のデバイス）。配信に乗せたくなければ、配信に使わないデバイスを選ぶ。</summary>
+    public string AlarmDevice { get; set; } = "";
+    /// <summary>警告音の音量（0〜1）。</summary>
+    public double AlarmVolume { get; set; } = 1.0;
 
     /// <summary>配信用レイアウトで起動する。</summary>
     public bool StreamLayout { get; set; } = false;

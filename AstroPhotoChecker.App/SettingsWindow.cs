@@ -88,6 +88,22 @@ public sealed class SettingsWindow : Window
         Check("注意でも鳴らす", () => _edit.SoundOnCaution, v => _edit.SoundOnCaution = v);
         Text("音のファイル（wav/mp3。空なら標準の音）", () => _edit.SoundFilePath, v => _edit.SoundFilePath = v);
         Number("繰り返す間隔（秒）", () => _edit.RepeatSeconds, v => _edit.RepeatSeconds = Math.Max(1, (int)v));
+        var devices = Services.AlarmPlayer.Devices();
+        var devNames = new[] { "既定のデバイス" }.Concat(devices).ToArray();
+        Choice("鳴らすデバイス（配信に乗せたくなければ、配信に使わないデバイス）", devNames,
+               () => { int i = devices.ToList().FindIndex(d => d == _edit.AlarmDevice); return i < 0 ? 0 : i + 1; },
+               i => _edit.AlarmDevice = i <= 0 ? "" : devices[i - 1]);
+        Number("音量（0〜1）", () => _edit.AlarmVolume, v => _edit.AlarmVolume = Math.Clamp(v, 0, 1));
+        var test = new Button { Content = "試しに鳴らす", Padding = new Thickness(10, 2, 10, 2), HorizontalAlignment = HorizontalAlignment.Left };
+        test.Click += (_, _) =>
+        {
+            foreach (var a in _apply) if (a() is { } err) { MessageBox.Show(this, err); return; }
+            var p = new Services.AlarmPlayer();
+            p.Configure(_edit.AlarmDevice, _edit.AlarmVolume);
+            p.SetSoundFile(_edit.SoundFilePath);
+            p.PlayOnce();
+        };
+        Row("", test);
 
         Section("表示（ストレッチ。判定には影響しません）");
         Choice("方式", new[] { "オート", "asinh", "線形" }, () => _edit.StretchMode switch { StretchMode.Asinh => 1, StretchMode.Linear => 2, _ => 0 },

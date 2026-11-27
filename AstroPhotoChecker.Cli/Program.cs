@@ -46,6 +46,7 @@ try
         "restore" => Restore(),
         "solve" => Solve(),
         "annotate" => Annotate(),
+        "export" => Export(),
         _ => Unknown(),
     };
 }
@@ -92,6 +93,11 @@ void PrintUsage()
           solve <file|folder>... [--astap <path>] [--radius 10]
                                          ASTAP でプレートソルブし、写野の中心・画素スケール・回転・実効焦点距離を表示
                [--objects]               写野に入っている天体も表示（ASTAP の deep_sky.csv を使う）
+          export <folder> --format dss|list|weights|report -o <out>
+                                         check の記録から採用フレーム（警告・退避済みを除く）を書き出す
+               [--no-caution]            注意のフレームも除く
+               [--min-score <N>]         スコアが N 未満も除く
+               [--group <名前>]          フィルターのグループで絞る
           annotate <file> -o <out.jpg> [--width 2000]
                                          プレートソルブして、天体の名前を描き込んだ画像を書き出す（元画像は変更しない）
         """);
@@ -472,6 +478,34 @@ int Annotate()
     }
     OpenCvSharp.Cv2.ImWrite(outPath, small);
     Console.WriteLine($"{Path.GetFileName(outPath)}: 天体 {objects.Count} 個（{string.Join("、", objects.Take(8).Select(o => o.Name))}{(objects.Count > 8 ? " …" : "")}）");
+    return 0;
+}
+
+int Export()
+{
+    var format = (Opt("--format") ?? "list").ToLowerInvariant();
+    var outPath = Opt("-o") ?? throw new ArgumentException("-o <出力ファイル> が必要です");
+    var opt = new ExportOptions
+    {
+        IncludeCaution = !Flag("--no-caution"),
+        MinScore = double.Parse(Opt("--min-score") ?? "0"),
+        FilterGroup = Opt("--group"),
+    };
+    if (rest.Count != 1) { Console.Error.WriteLine("フォルダを1つ指定してください"); return 1; }
+    var folder = Path.GetFullPath(rest[0]);
+    var records = new FrameJournal(folder).ReadLatest();
+    if (records.Count == 0) { Console.Error.WriteLine($"記録がありません。先に apc check {rest[0]} を実行してください"); return 1; }
+    var rejected = new FrameMover(folder).CurrentlyRejected();
+    var accepted = Exporters.Accepted(records, rejected, opt);
+    switch (format)
+    {
+        case "dss": Exporters.WriteDssList(outPath, folder, records, accepted); break;
+        case "list": Exporters.WriteList(outPath, folder, accepted); break;
+        case "weights": Exporters.WriteWeights(outPath, folder, accepted); break;
+        case "report": SessionReport.Write(outPath, Path.GetFileName(folder.TrimEnd('\\', '/')), records, rejected, opt); break;
+        default: Console.Error.WriteLine($"不明な形式: {format}（dss / list / weights / report）"); return 1;
+    }
+    Console.WriteLine($"{Path.GetFileName(outPath)}: 記録 {records.Count} 枚、採用 {accepted.Count} 枚、除外フォルダ {rejected.Count} 枚");
     return 0;
 }
 

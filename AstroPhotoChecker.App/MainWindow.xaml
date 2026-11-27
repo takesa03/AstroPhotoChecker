@@ -51,6 +51,17 @@
                 <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{StaticResource TextSecondaryBrush}"
                            Text="{Binding QueueLength, StringFormat=待ち {0} 枚}"/>
                 <Button x:Name="UseLatestButton" Content="最新を基準にする" Padding="10,4" Margin="0,0,6,0" Command="{Binding UseLatestAsReferenceCommand}"/>
+                <Button x:Name="ExportButton" Content="書き出し..." Padding="10,4" Margin="0,0,6,0" Click="Export_Click"
+                        ToolTip="採用フレームの一覧（DeepSkyStacker など）やセッションのレポートを書き出す">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="DeepSkyStacker のファイルリスト（.txt）" Tag="dss" Click="ExportItem_Click"/>
+                            <MenuItem Header="採用フレームのパスの一覧（.txt）" Tag="list" Click="ExportItem_Click"/>
+                            <MenuItem Header="スコア・重みの一覧（.csv）" Tag="weights" Click="ExportItem_Click"/>
+                            <MenuItem Header="セッションのレポート（.html）" Tag="report" Click="ExportItem_Click"/>
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
                 <Button Content="判定設定" Padding="10,4" Margin="0,0,6,0" Click="Settings_Click"/>
                 <Button x:Name="LayoutToggleButton" Content="配信用レイアウト" Padding="10,4" Click="LayoutToggle_Click"/>
             </StackPanel>

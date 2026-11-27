@@ -30,6 +30,8 @@
     <ProjectReference Include="..\AstroPhotoChecker.Astrometry\AstroPhotoChecker.Astrometry.csproj" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.2.2" />
     <PackageReference Include="LiveChartsCore.SkiaSharpView.WPF" Version="2.0.5" />
+    <!-- 警告音を鳴らすデバイスを選ぶため（hdmi_capture_cs と同じ版） -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 
   <!-- ビルドのたびにリビジョン(4桁目)を1つ増やす（TimelapseChecker と同じ）。Major.Minor.Build はここを直接編集する。 -->

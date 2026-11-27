@@ -86,6 +86,9 @@ public sealed record CheckThresholds
     public CheckLevel SatelliteLevel { get; init; } = CheckLevel.Caution;
     public CheckLevel MeteorLevel { get; init; } = CheckLevel.Caution;
     public CheckLevel UnknownLineLevel { get; init; } = CheckLevel.Caution;
+
+    /// <summary>総合スコアの重み（P5）。</summary>
+    public ScoreWeights Score { get; init; } = new();
 }
 
 /// <summary>判定結果。比はすべて「このフレーム / 基準」。</summary>
@@ -102,6 +105,11 @@ public sealed record EvaluationResult
     public required IReadOnlyDictionary<string, double> RatioToRecent { get; init; }
     /// <summary>位置合わせの結果（基準に対するずれ・回転・重なり・ドリフト）。</summary>
     public PositionInfo? Position { get; init; }
+    /// <summary>総合スコア（0〜100、基準フレームが 100）。</summary>
+    public double Score { get; init; } = double.NaN;
+    /// <summary>理由の分類（<see cref="ReasonCategory"/>）。退避するときのサブフォルダ名に使う。</summary>
+    public IReadOnlyList<string> Categories => Reasons.Where(x => x != "基準フレーム" && !x.StartsWith("基準を") && !x.StartsWith("撮影の再開") && x != "子午線反転後")
+        .Select(ReasonCategory.Of).Distinct().ToList();
     /// <summary>除外を勧めるか（警告のとき）。</summary>
     public bool RecommendReject => Level == CheckLevel.Warning;
 }
@@ -190,8 +198,14 @@ public sealed class FrameEvaluator
         return g;
     }
 
-    /// <summary>判定し、正常なら基準（直近の正常フレーム）に取り込む。</summary>
+    /// <summary>判定し、正常なら基準（直近の正常フレーム）に取り込む。総合スコアも付ける。</summary>
     public EvaluationResult Evaluate(FrameAnalysis a)
+    {
+        var r = EvaluateCore(a);
+        return r with { Score = FrameScore.Compute(a, r, Thresholds.Score) };
+    }
+
+    private EvaluationResult EvaluateCore(FrameAnalysis a)
     {
         var t = Thresholds;
         var key = a.Capture.FilterGroup;

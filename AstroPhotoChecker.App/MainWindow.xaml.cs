@@ -228,6 +228,22 @@ public partial class MainWindow : Window
         }
     }
 
+    private void Reject_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = _vm.CurrentFolder;
+        if (folder == null) { _vm.StatusMessage = "監視中の撮影フォルダがありません"; return; }
+        var w = new RejectWindow(_vm, folder) { Owner = this };
+        w.ShowDialog();
+    }
+
+    private void Restore_Click(object sender, RoutedEventArgs e)
+    {
+        var folder = _vm.CurrentFolder;
+        if (folder == null) { _vm.StatusMessage = "監視中の撮影フォルダがありません"; return; }
+        var w = new RejectWindow(_vm, folder, restoreMode: true) { Owner = this };
+        w.ShowDialog();
+    }
+
     private void Preview_Click(object sender, MouseButtonEventArgs e)
     {
         if (_vm.Shown == null) return;

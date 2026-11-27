@@ -181,6 +181,10 @@
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
                     <Button DockPanel.Dock="Right" Content="最新を表示" Padding="8,2" Command="{Binding ReturnToLatestCommand}"/>
                     <Button DockPanel.Dock="Right" Content="選択を基準に" Padding="8,2" Margin="0,0,6,0" Command="{Binding UseSelectedAsReferenceCommand}"/>
+                    <Button DockPanel.Dock="Right" Content="元に戻す..." Padding="8,2" Margin="0,0,6,0" Click="Restore_Click"
+                            ToolTip="除外フォルダに移したフレームを元の場所に戻す"/>
+                    <Button DockPanel.Dock="Right" Content="退避..." Padding="8,2" Margin="0,0,6,0" Click="Reject_Click"
+                            ToolTip="除外の候補（警告・スコアが低いフレーム）を確認して、除外フォルダへ移す"/>
                     <TextBlock Text="判定履歴" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                 </DockPanel>
                 <ListBox x:Name="HistoryList" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedHistory}"
@@ -198,6 +202,10 @@
                                     <TextBlock Text="{Binding LevelText}" Foreground="White" HorizontalAlignment="Center"/>
                                 </Border>
                                 <TextBlock Grid.Column="2" Text="{Binding Line}" TextTrimming="CharacterEllipsis"/>
+                                <Border Grid.Column="2" HorizontalAlignment="Right" Background="#606060" CornerRadius="3" Padding="6,0"
+                                        Visibility="{Binding IsRejected, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="退避済み" Foreground="White"/>
+                                </Border>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

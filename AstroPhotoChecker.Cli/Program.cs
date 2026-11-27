@@ -41,6 +41,8 @@ try
         "synth" => Synth(),
         "complete" => Complete(),
         "check" => Check(),
+        "reject" => Reject(),
+        "restore" => Restore(),
         _ => Unknown(),
     };
 }
@@ -78,6 +80,12 @@ void PrintUsage()
                [--reference <file>]      基準フレームを指定する（既定は各グループの最初のフレーム）
                [--best-of <N>]           各グループの最初の N 枚から最良のフレームを基準にする（撮影後の一括判定用）
                [--stars]                 星ごとの計測値も表示する（1枚目のみ）
+          reject <folder>                check の記録（frames.jsonl）から除外の候補を選び、_rejected へ移す
+               [--dry-run]               移す予定を表示するだけ
+               [--by-category]           理由別のサブフォルダに分ける（_rejected/guiding など）
+               [--k 3] [--no-relative]   相対的にスコアが低いものの目安（中央値 − k×MAD）／使わない
+               [--min-score <N>]         スコアが N 未満も除外
+          restore <folder> [--all | <相対パス>...]  除外フォルダから元の場所に戻す（引数なしは一覧）
         """);
 }
 
@@ -315,6 +323,57 @@ int Check()
         var csv = Path.Combine(journal.Folder, "AstroPhotoChecker.frames.csv");
         FrameJournal.ExportCsv(journal.ReadLatest(), csv);
         Console.WriteLine($"記録: {FrameJournal.FileName}、{Path.GetFileName(csv)}");
+    }
+    return 0;
+}
+
+int Reject()
+{
+    bool dry = Flag("--dry-run");
+    bool byCat = Flag("--by-category");
+    bool noRel = Flag("--no-relative");
+    double k = double.Parse(Opt("--k") ?? "3");
+    double minScore = double.Parse(Opt("--min-score") ?? "0");
+    if (rest.Count != 1) { Console.Error.WriteLine("フォルダを1つ指定してください"); return 1; }
+    var journal = new FrameJournal(rest[0]);
+    var records = journal.ReadLatest();
+    if (records.Count == 0) { Console.Error.WriteLine($"記録がありません。先に apc check {rest[0]} を実行してください"); return 1; }
+    var mover = new FrameMover(rest[0]);
+    // 既に除外フォルダにあるものは対象外
+    var already = mover.CurrentlyRejected().Select(a => a.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    var plan = RejectionPlanner.Plan(records.Where(r => !already.Contains(r.File)),
+        new RejectionOptions { RejectRelativeLowScore = !noRel, LowScoreK = k, MinScore = minScore });
+    Console.WriteLine($"記録 {records.Count} 枚中、除外の候補 {plan.Count} 枚{(dry ? "（ドライラン：移しません）" : "")}");
+    int moved = 0;
+    foreach (var c in plan)
+    {
+        var res = mover.Reject(c.File, c.Category, byCat, c.Why, dry);
+        if (res.Done) moved++;
+        Console.WriteLine($"  [{ReasonCategory.Display(c.Category)}] スコア {c.Score,5:F1}  {c.File}");
+        Console.WriteLine($"      {c.Why}");
+        Console.WriteLine($"      → {res.Message}{(res.Sidecars.Count > 0 ? $"（付随: {string.Join(", ", res.Sidecars)}）" : "")}");
+    }
+    if (!dry) Console.WriteLine($"{moved} 枚を移しました。元に戻すには: apc restore {rest[0]} --all");
+    return 0;
+}
+
+int Restore()
+{
+    bool all = Flag("--all");
+    if (rest.Count < 1) { Console.Error.WriteLine("フォルダを指定してください"); return 1; }
+    var mover = new FrameMover(rest[0]);
+    var files = rest.Skip(1).ToList();
+    var current = mover.CurrentlyRejected();
+    if (!all && files.Count == 0)
+    {
+        Console.WriteLine($"除外フォルダにあるファイル {current.Count} 枚:");
+        foreach (var a in current) Console.WriteLine($"  {a.TimeUtc.ToLocalTime():MM-dd HH:mm}  [{ReasonCategory.Display(a.Category ?? "")}] {a.File}  ←  {a.To}");
+        return 0;
+    }
+    foreach (var f in all ? current.Select(a => a.File).ToList() : files)
+    {
+        var res = mover.Restore(f);
+        Console.WriteLine($"  {f}: {res.Message}");
     }
     return 0;
 }

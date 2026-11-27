@@ -119,8 +119,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
         });
         _monitor.QueueLengthChanged += n => Ui(() => QueueLength = n);
         _monitor.Start(folder);
+        _lastFolder = _monitor.Folder;
         IsMonitoring = true;
         SetBanner(null, "監視中", "新しいフレームを待っています");
+    }
+
+    /// <summary>監視中（または最後に監視した）撮影フォルダ。</summary>
+    public string? CurrentFolder => _lastFolder;
+    private string? _lastFolder;
+
+    /// <summary>判定履歴を、記録（FrameRecord）の形にする（除外の候補を選ぶため）。</summary>
+    public IReadOnlyList<(HistoryItem Item, AstroPhotoChecker.Core.Storage.FrameRecord Record)> HistoryRecords(string folder)
+    {
+        var journal = new AstroPhotoChecker.Core.Storage.FrameJournal(folder);
+        return History.Select(h => (h, journal.CreateRecord(h.Analysis, h.Evaluation))).ToList();
     }
 
     public void StopMonitoring()
@@ -165,6 +177,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SetBanner(r.Level, r.IsReference && r.Level == CheckLevel.Normal ? "正常（基準）" : levelText,
                   reasons.Length > 0 ? reasons : $"{item.TimeText} のフレームに問題はありません");
         if (!fr.IsCatchUp) MaybeAlarm(r.Level);
+
+        // 自動退避（警告のフレーム、流星だけの警告は除く）
+        if (Settings.AutoReject && !r.IsReference && r.Level == CheckLevel.Warning && CurrentFolder != null)
+        {
+            var cats = r.Categories.Where(c => c != ReasonCategory.Meteor).ToList();
+            if (cats.Count > 0)
+            {
+                var mover = Settings.CreateMover(CurrentFolder);
+                var rel = System.IO.Path.GetRelativePath(CurrentFolder, a.FilePath).Replace('\\', '/');
+                var res = mover.Reject(rel, cats[0], Settings.RejectByCategory, item.Reasons);
+                item.IsRejected = res.Done;
+                StatusMessage = $"{Jst.Now:HH:mm:ss} 自動退避: {item.FileName}（{res.Message}）";
+            }
+        }
     }
 
     private void UpdateCounts()

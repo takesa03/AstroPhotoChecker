@@ -5,8 +5,11 @@ using AstroPhotoChecker.Core.Checks;
 namespace AstroPhotoChecker.App;
 
 /// <summary>判定履歴の1行。</summary>
-public sealed class HistoryItem
+public sealed partial class HistoryItem : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
+    /// <summary>除外フォルダへ移したか。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private bool isRejected;
+
     public HistoryItem(FrameAnalysis a, EvaluationResult r)
     {
         Analysis = a;
@@ -37,7 +40,8 @@ public sealed class HistoryItem
         {
             var a = Analysis;
             var fwhm = a.FwhmArcsec is { } s ? $"{s:F1}\"" : $"{a.FwhmPx:F1}px";
-            return $"FWHM {fwhm}  星 {a.StarCount}  伸び {a.Elongation:F2}";
+            var score = double.IsNaN(Evaluation.Score) ? "" : $"  スコア {Evaluation.Score:F0}";
+            return $"FWHM {fwhm}  星 {a.StarCount}  伸び {a.Elongation:F2}{score}";
         }
     }
 

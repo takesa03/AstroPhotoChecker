@@ -70,6 +70,13 @@ public sealed class SettingsWindow : Window
         Check("判定結果を撮影フォルダに記録する（frames.jsonl）", () => _edit.WriteJournal, v => _edit.WriteJournal = v);
         Check("起動時に監視を開始する", () => _edit.AutoStart, v => _edit.AutoStart = v);
 
+        Section("除外フォルダへの退避（移動だけで削除はしません）");
+        Check("警告のフレームを判定直後に移す（自動退避）", () => _edit.AutoReject, v => _edit.AutoReject = v);
+        Check("理由別のサブフォルダに分ける（_rejected/guiding など）", () => _edit.RejectByCategory, v => _edit.RejectByCategory = v);
+        Check("相対的にスコアが低いフレームも候補にする", () => _edit.RejectRelativeLowScore, v => _edit.RejectRelativeLowScore = v);
+        Number("相対的に低いとみなす目安 k（中央値 − k × MAD）", () => _edit.RejectLowScoreK, v => _edit.RejectLowScoreK = Math.Max(0.5, v));
+        Text("一緒に移す付随ファイルの拡張子（; 区切り）", () => _edit.SidecarExtensions, v => _edit.SidecarExtensions = v);
+
         Section("警告音");
         Check("警告で鳴らす", () => _edit.SoundEnabled, v => _edit.SoundEnabled = v);
         Check("注意でも鳴らす", () => _edit.SoundOnCaution, v => _edit.SoundOnCaution = v);

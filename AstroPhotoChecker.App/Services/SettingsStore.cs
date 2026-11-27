@@ -42,6 +42,19 @@ public class AppSettings
     public int PollSeconds { get; set; } = 3;
     /// <summary>判定結果を撮影フォルダの AstroPhotoChecker.frames.jsonl に記録する。</summary>
     public bool WriteJournal { get; set; } = true;
+
+    /// <summary>警告のフレームを判定直後に除外フォルダへ移す（撮影中は撮影ソフトとの兼ね合いがあるので既定はオフ）。</summary>
+    public bool AutoReject { get; set; } = false;
+    /// <summary>除外フォルダを理由別のサブフォルダに分ける（_rejected/guiding など）。</summary>
+    public bool RejectByCategory { get; set; } = true;
+    /// <summary>一緒に移す付随ファイルの拡張子（; 区切り）。</summary>
+    public string SidecarExtensions { get; set; } = ".wcs;.ini;.xmp;.CameraSettings.txt";
+    /// <summary>相対的にスコアが低いフレームを除外の候補にする（中央値 − k × MAD 未満）。</summary>
+    public bool RejectRelativeLowScore { get; set; } = true;
+    public double RejectLowScoreK { get; set; } = 3.0;
+
+    public AstroPhotoChecker.Core.Storage.FrameMover CreateMover(string folder)
+        => new(folder, SidecarExtensions.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
     public bool AutoStart { get; set; } = false;
 
     public bool SoundEnabled { get; set; } = true;

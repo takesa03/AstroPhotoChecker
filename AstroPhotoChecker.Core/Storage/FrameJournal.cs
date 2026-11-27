@@ -27,6 +27,8 @@ public sealed record FrameRecord
     public required int Level { get; init; }
     public required IReadOnlyList<string> Reasons { get; init; }
     public bool IsReference { get; init; }
+    /// <summary>理由の分類（退避するときのサブフォルダ名）。</summary>
+    public IReadOnlyList<string> Categories { get; init; } = [];
     public string? Reference { get; init; }
     public required IReadOnlyDictionary<string, string?> Capture { get; init; }
     public required IReadOnlyDictionary<string, double?> Metrics { get; init; }
@@ -77,6 +79,7 @@ public sealed class FrameJournal
             Level = (int)r.Level,
             Reasons = r.Reasons,
             IsReference = r.IsReference,
+            Categories = r.Categories,
             Reference = r.ReferenceFile == null ? null : MakeRelative(r.ReferenceFile),
             Capture = new Dictionary<string, string?>
             {
@@ -125,6 +128,7 @@ public sealed class FrameJournal
                 ["ratio.background"] = Num(r.RatioToReference.GetValueOrDefault(FrameEvaluator.Background, double.NaN)),
                 ["ratio.elongation"] = Num(r.RatioToReference.GetValueOrDefault(FrameEvaluator.Elongation, double.NaN)),
                 ["analysis.elapsedMs"] = a.ElapsedMs,
+                ["score"] = double.IsNaN(r.Score) ? null : r.Score,
                 ["lines.count"] = a.Lines.Count,
                 ["lines.satellite"] = a.Lines.Count(l => l.Kind == LineKind.Satellite),
                 ["lines.airplane"] = a.Lines.Count(l => l.Kind == LineKind.Airplane),

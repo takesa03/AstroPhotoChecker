@@ -10,6 +10,9 @@ public sealed partial class HistoryItem : CommunityToolkit.Mvvm.ComponentModel.O
     /// <summary>除外フォルダへ移したか。</summary>
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private bool isRejected;
 
+    /// <summary>プレートソルブの結果（解いたフレームだけ）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private AstroPhotoChecker.Astrometry.SolveResult? solve;
+
     public HistoryItem(FrameAnalysis a, EvaluationResult r)
     {
         Analysis = a;

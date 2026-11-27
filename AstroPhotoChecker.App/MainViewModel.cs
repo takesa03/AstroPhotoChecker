@@ -57,6 +57,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string backgroundText = "-";
     [ObservableProperty] private string altitudeText = "-";
     [ObservableProperty] private string positionText = "-";
+    [ObservableProperty] private string fieldText = "-";
+
+    /// <summary>プレートソルブの結果（フレームのパス → 結果）。アノテーションなどに使う。</summary>
+    public Dictionary<string, AstroPhotoChecker.Astrometry.SolveResult> Solutions { get; } = new(StringComparer.OrdinalIgnoreCase);
     [ObservableProperty] private string countText = "0";
     [ObservableProperty] private string countDetailText = "";
     [ObservableProperty] private string totalExposureText = "";
@@ -118,6 +122,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (!ok) SetBanner(CheckLevel.Caution, "データ待ち（接続なし）", "撮影フォルダに接続できません。復帰したら続きから処理します");
         });
         _monitor.QueueLengthChanged += n => Ui(() => QueueLength = n);
+        _monitor.FrameSolved += (path, res) => Ui(() => OnSolved(path, res));
         _monitor.Start(folder);
         _lastFolder = _monitor.Folder;
         IsMonitoring = true;
@@ -198,6 +203,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CountText = _frames.ToString();
         CountDetailText = $"注意 {_cautions}  警告 {_warnings}";
         TotalExposureText = $"採用 {_exposureGood / 60:F0} 分 / 全 {_exposureAll / 60:F0} 分";
+    }
+
+    private void OnSolved(string path, AstroPhotoChecker.Astrometry.SolveResult res)
+    {
+        var name = Path.GetFileName(path);
+        if (!res.Success)
+        {
+            StatusMessage = $"{Jst.Now:HH:mm:ss} プレートソルブ失敗: {name}（{res.Message}）";
+            return;
+        }
+        Solutions[path] = res;
+        var item = History.FirstOrDefault(h => string.Equals(h.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (item != null) item.Solve = res;
+        var c = item?.Analysis.Capture;
+        var fl = c != null && res.EffectiveFocalLengthMm(c) is { } f ? $"  焦点距離 {f:F0} mm" : "";
+        FieldText = $"{AstroPhotoChecker.Astrometry.Sky.FormatRa(res.CenterRaDeg!.Value)}  {AstroPhotoChecker.Astrometry.Sky.FormatDec(res.CenterDecDeg!.Value)}  " +
+                    $"{res.PixelScaleArcsec:F3}\"/px  北 {res.RotationDeg:F0}°{(res.Flipped == true ? "（鏡像）" : "")}{fl}";
+        StatusMessage = $"{Jst.Now:HH:mm:ss} プレートソルブ: {name}（{res.ElapsedMs} ms）";
     }
 
     private void UpdatePosition(EvaluationResult r)

@@ -42,6 +42,11 @@ public sealed class FrameMonitor : IDisposable
     private StretchParams[]? _referenceStretch;
 
     public event Action<FrameResult>? FrameProcessed;
+    /// <summary>プレートソルブが終わった（成功・失敗とも）。</summary>
+    public event Action<string, AstroPhotoChecker.Astrometry.SolveResult>? FrameSolved;
+
+    private readonly Dictionary<string, EvaluationResult> _evaluations = new(StringComparer.OrdinalIgnoreCase);
+    private int _framesSinceSolve;
     public event Action<string>? Message;
     /// <summary>撮影フォルダに接続できるか（ネットワークの切断の検出）。</summary>
     public event Action<bool>? ConnectionChanged;
@@ -280,7 +285,46 @@ public sealed class FrameMonitor : IDisposable
                 Message?.Invoke($"記録を書き込めません: {e.Message}");
             }
         }
+        lock (_gate) _evaluations[path] = r;
         FrameProcessed?.Invoke(new FrameResult(a, r, display, catchUp));
+        MaybeSolve(path, a, r);
+    }
+
+    /// <summary>
+    /// 基準フレームと N 枚ごとにプレートソルブする。判定を止めないよう裏で行い、ASTAP は一度に 1 つだけ動かす。
+    /// 結果は記録に追記する（同じフレームの新しい行として）。
+    /// </summary>
+    private void MaybeSolve(string path, FrameAnalysis a, EvaluationResult r)
+    {
+        if (!_settings.SolveEnabled) return;
+        _framesSinceSolve++;
+        bool due = r.IsReference || (_settings.SolveEveryFrames > 0 && _framesSinceSolve >= _settings.SolveEveryFrames);
+        if (!due) return;
+        _framesSinceSolve = 0;
+        var solver = new AstroPhotoChecker.Astrometry.AstapSolver { ExePath = _settings.AstapPath, SearchRadiusDeg = _settings.SolveRadiusDeg };
+        if (!solver.IsAvailable)
+        {
+            Message?.Invoke($"ASTAP が見つからないのでプレートソルブしません: {_settings.AstapPath}");
+            return;
+        }
+        var token = _cts?.Token ?? CancellationToken.None;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var res = await solver.SolveAsync(path, a.Capture, token);
+                if (_journal != null && res.Success)
+                {
+                    EvaluationResult ev;
+                    lock (_gate) ev = _evaluations.GetValueOrDefault(path, r);
+                    try { _journal.Append(_journal.CreateRecord(a, ev, extraMetrics: res.ToMetrics(a.Capture))); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Message?.Invoke($"記録を書き込めません: {e.Message}"); }
+                }
+                FrameSolved?.Invoke(path, res);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Message?.Invoke($"プレートソルブのエラー {Path.GetFileName(path)}: {e.Message}"); }
+        }, token);
     }
 
     /// <summary>書き込みが終わるまで待つ（サイズが2回続けて同じ、かつデータが最後まで揃っている）。最大5分。</summary>

@@ -70,6 +70,12 @@ public sealed class SettingsWindow : Window
         Check("判定結果を撮影フォルダに記録する（frames.jsonl）", () => _edit.WriteJournal, v => _edit.WriteJournal = v);
         Check("起動時に監視を開始する", () => _edit.AutoStart, v => _edit.AutoStart = v);
 
+        Section("プレートソルブ（ASTAP。結果は一時フォルダに出力し、撮影フォルダには書きません）");
+        Check("プレートソルブする", () => _edit.SolveEnabled, v => _edit.SolveEnabled = v);
+        Text("ASTAP（astap_cli.exe）の場所", () => _edit.AstapPath, v => _edit.AstapPath = v);
+        Number("基準フレームのほかに何枚ごとに解くか（0 で基準だけ）", () => _edit.SolveEveryFrames, v => _edit.SolveEveryFrames = Math.Max(0, (int)v));
+        Number("架台の向きから探す範囲（度）", () => _edit.SolveRadiusDeg, v => _edit.SolveRadiusDeg = Math.Clamp(v, 0.5, 180));
+
         Section("除外フォルダへの退避（移動だけで削除はしません）");
         Check("警告のフレームを判定直後に移す（自動退避）", () => _edit.AutoReject, v => _edit.AutoReject = v);
         Check("理由別のサブフォルダに分ける（_rejected/guiding など）", () => _edit.RejectByCategory, v => _edit.RejectByCategory = v);

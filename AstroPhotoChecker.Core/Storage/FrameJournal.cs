@@ -65,7 +65,17 @@ public sealed class FrameJournal
 
     public string Resolve(string relative) => Path.GetFullPath(Path.Combine(Folder, relative));
 
-    public FrameRecord CreateRecord(FrameAnalysis a, EvaluationResult r, int? segment = null)
+    /// <param name="extraMetrics">ほかの処理（プレートソルブなど）の指標。同じ名前は上書きする。</param>
+    public FrameRecord CreateRecord(FrameAnalysis a, EvaluationResult r, int? segment = null, IReadOnlyDictionary<string, double?>? extraMetrics = null)
+    {
+        var rec = CreateRecordCore(a, r, segment);
+        if (extraMetrics == null || extraMetrics.Count == 0) return rec;
+        var m = new Dictionary<string, double?>(rec.Metrics);
+        foreach (var (k, v) in extraMetrics) m[k] = v is { } d && (double.IsNaN(d) || double.IsInfinity(d)) ? null : v;
+        return rec with { Metrics = m };
+    }
+
+    private FrameRecord CreateRecordCore(FrameAnalysis a, EvaluationResult r, int? segment)
     {
         var c = a.Capture;
         string? F(double? v) => v?.ToString("R", CultureInfo.InvariantCulture);

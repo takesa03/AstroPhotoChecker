@@ -43,6 +43,14 @@ public class AppSettings
     /// <summary>判定結果を撮影フォルダの AstroPhotoChecker.frames.jsonl に記録する。</summary>
     public bool WriteJournal { get; set; } = true;
 
+    /// <summary>ASTAP でプレートソルブする（基準フレームと N 枚ごと）。</summary>
+    public bool SolveEnabled { get; set; } = true;
+    public string AstapPath { get; set; } = AstroPhotoChecker.Astrometry.AstapSolver.DefaultPath;
+    /// <summary>基準フレームのほかに、何枚ごとに解くか（0 なら基準フレームだけ）。</summary>
+    public int SolveEveryFrames { get; set; } = 10;
+    /// <summary>ヘッダーの架台の向きから探す範囲（度）。</summary>
+    public double SolveRadiusDeg { get; set; } = 10;
+
     /// <summary>警告のフレームを判定直後に除外フォルダへ移す（撮影中は撮影ソフトとの兼ね合いがあるので既定はオフ）。</summary>
     public bool AutoReject { get; set; } = false;
     /// <summary>除外フォルダを理由別のサブフォルダに分ける（_rejected/guiding など）。</summary>

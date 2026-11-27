@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using AstroPhotoChecker.Astrometry;
 using AstroPhotoChecker.Core.Analysis;
 using AstroPhotoChecker.Core.Capture;
 using AstroPhotoChecker.Core.Checks;
@@ -43,6 +44,7 @@ try
         "check" => Check(),
         "reject" => Reject(),
         "restore" => Restore(),
+        "solve" => Solve(),
         _ => Unknown(),
     };
 }
@@ -86,6 +88,8 @@ void PrintUsage()
                [--k 3] [--no-relative]   相対的にスコアが低いものの目安（中央値 − k×MAD）／使わない
                [--min-score <N>]         スコアが N 未満も除外
           restore <folder> [--all | <相対パス>...]  除外フォルダから元の場所に戻す（引数なしは一覧）
+          solve <file|folder>... [--astap <path>] [--radius 10]
+                                         ASTAP でプレートソルブし、写野の中心・画素スケール・回転・実効焦点距離を表示
         """);
 }
 
@@ -374,6 +378,39 @@ int Restore()
     {
         var res = mover.Restore(f);
         Console.WriteLine($"  {f}: {res.Message}");
+    }
+    return 0;
+}
+
+int Solve()
+{
+    var solver = new AstapSolver
+    {
+        ExePath = Opt("--astap") ?? AstapSolver.DefaultPath,
+        SearchRadiusDeg = double.Parse(Opt("--radius") ?? "10"),
+    };
+    if (!solver.IsAvailable) { Console.Error.WriteLine($"ASTAP が見つかりません: {solver.ExePath}（--astap で指定）"); return 1; }
+    var reader = new CaptureInfoReader();
+    var files = rest.SelectMany(p => Directory.Exists(p)
+        ? FrameCatalog.Scan(p).Frames.Where(f => f.IsLight && f.Error == null).Select(f => f.Path)
+        : [p]).ToList();
+    foreach (var f in files)
+    {
+        var c = reader.ReadFromFile(f);
+        var r = solver.SolveAsync(f, c).GetAwaiter().GetResult();
+        Console.WriteLine($"== {Path.GetFileName(f)}（{r.ElapsedMs} ms）");
+        if (!r.Success) { Console.WriteLine($"  失敗: {r.Message}"); continue; }
+        Console.WriteLine($"  中心      RA {Sky.FormatRa(r.CenterRaDeg!.Value)}  Dec {Sky.FormatDec(r.CenterDecDeg!.Value)}");
+        Console.WriteLine($"  画素      {r.PixelScaleArcsec:F4}\"/px（公称 {Fmt(c.NominalPixelScaleArcsec, "F4")}\"/px）");
+        Console.WriteLine($"  回転      {r.RotationDeg:F2}°{(r.Flipped == true ? "（鏡像）" : "")}");
+        Console.WriteLine($"  画角      {r.FieldWidthDeg:F3}° × {r.FieldHeightDeg:F3}°");
+        if (r.EffectiveFocalLengthMm(c) is { } fl)
+            Console.WriteLine($"  焦点距離  実効 {fl:F1} mm（公称 {Fmt(c.FocalLengthMm, "F0")} mm、{(c.FocalLengthMm is > 0 ? $"{(fl / c.FocalLengthMm.Value - 1) * 100:+0.0;-0.0}%" : "-")}）  F{(c.FocalRatio is > 0 && c.FocalLengthMm is > 0 ? (fl / (c.FocalLengthMm!.Value / c.FocalRatio!.Value)).ToString("F2") : "-")}");
+        if (c.MountRaDeg is { } mra && c.MountDecDeg is { } mdec)
+        {
+            double dra = (r.CenterRaDeg!.Value - mra) * Math.Cos(mdec * Math.PI / 180) * 3600, ddec = (r.CenterDecDeg!.Value - mdec) * 3600;
+            Console.WriteLine($"  架台との差 RA {dra:+0;-0}\"  Dec {ddec:+0;-0}\"");
+        }
     }
     return 0;
 }

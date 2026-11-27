@@ -17,6 +17,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <ProjectReference Include="..\AstroPhotoChecker.Core\AstroPhotoChecker.Core.csproj" />
+    <ProjectReference Include="..\AstroPhotoChecker.Astrometry\AstroPhotoChecker.Astrometry.csproj" />
   </ItemGroup>
 
 </Project>

@@ -53,7 +53,8 @@ public sealed record StarDetectionOptions
 public static class StarDetector
 {
     /// <summary>検出した候補の数（計測しなかった暗い星も含む）と、計測した星。</summary>
-    public sealed record Result(int DetectedCount, int SaturatedCount, IReadOnlyList<StarMeasurement> Stars);
+    /// <summary>検出した候補の数、飽和で除いた数、計測した星、背景を引いた画像（二重像の検出などに使う）。</summary>
+    public sealed record Result(int DetectedCount, int SaturatedCount, IReadOnlyList<StarMeasurement> Stars, float[] Residual);
 
     /// <param name="img">解析用の輝度画像（元の単位）。</param>
     /// <param name="saturationLevel">飽和とみなす値（元の単位）。</param>
@@ -106,7 +107,7 @@ public static class StarDetector
             taken.Add((s.X, s.Y));
             stars.Add(s);
         }
-        return new Result(cands.Count, saturated, stars);
+        return new Result(cands.Count, saturated, stars, residual);
     }
 
     private static double NoiseOf(float[] a, int w, int h)

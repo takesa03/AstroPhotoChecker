@@ -293,6 +293,13 @@ int Check()
         Console.WriteLine($"{a.Capture.ObservationTimeUtc:HH:mm:ss}  {lv}  {f.Segment,2} {r.FilterGroup,-8} {a.StarCount,5} {a.MeasuredCount,4} {a.FwhmPx,6:F2} ({Fmt(a.FwhmArcsec, "F2"),5}) {a.HfrPx,5:F2}  {a.Eccentricity,4:F2}  {a.Elongation,4:F2} {a.AngleConsistency,4:F2} {a.MeanAngleDeg,5:F0}° {a.Background,7:F4} {a.MedianFlux,8:F4} {a.ElapsedMs,5}ms {Path.GetFileName(a.FilePath)}");
         var shown = r.Reasons.Where(x => x != "基準フレーム").ToList();
         if (shown.Count > 0) Console.WriteLine($"           └ {string.Join(" / ", shown)}");
+        if (r.Position is { Matched: true } pos)
+            Console.WriteLine($"           位置: ずれ ({pos.DxPx:+0.0;-0.0}, {pos.DyPx:+0.0;-0.0}) px  回転 {pos.RotationDeg:+0.00;-0.00}°{(pos.MeridianFlipped ? "（反転後）" : "")}  重なり {pos.Overlap:P0}  対応 {pos.MatchedStars}  透明度 {pos.MatchedFluxRatio:F2}  ドリフト {Fmt(double.IsNaN(pos.DriftRatePxPerMin) ? null : pos.DriftRatePxPerMin, "F2")} px/分  移動 {Fmt(double.IsNaN(pos.StepPx) ? null : pos.StepPx, "F1")} px");
+        else if (r.Position is { Matched: false })
+            Console.WriteLine("           位置: 星の対応づけに失敗");
+        var d = a.DoubleImage;
+        if (d.StarsUsed > 0)
+            Console.WriteLine($"           二重像: {(d.Detected ? "あり" : "なし")}  間隔 {d.SeparationPx:F1} px  向き {d.AngleDeg:F0}°  明るさの比 {d.SecondaryRatio:F2}  谷 {d.DipDepth:F2}");
         if (showStars && first)
         {
             foreach (var s in a.Stars.Take(30))

@@ -13,7 +13,7 @@ public partial class MainWindow : Window
     private EnlargeWindow? _enlarge;
     private bool _isStream;
 
-    /// <summary>グラフの列数（標準は縦1列、配信用は狭いので 2×2）。</summary>
+    /// <summary>グラフの列数（標準は縦1列、配信用は狭いので 3 列）。</summary>
     public static readonly DependencyProperty ChartColumnsProperty =
         DependencyProperty.Register(nameof(ChartColumns), typeof(int), typeof(MainWindow), new PropertyMetadata(1));
 
@@ -86,7 +86,7 @@ public partial class MainWindow : Window
             UseLatestButton.Content = "最新を基準に";
             LayoutToggleButton.Content = "標準";
             _vm.CompactGraph = true;
-            ChartColumns = 2;
+            ChartColumns = 3;   // 6つのグラフを 3 列 × 2 段（狭い枠でも線を描く高さを確保）
             MainArea.LayoutTransform = _vm.Settings.StreamFontScale is > 0.5 and < 3 and not 1.0
                 ? new ScaleTransform(_vm.Settings.StreamFontScale, _vm.Settings.StreamFontScale) : null;
             PlaceStreamWindow();

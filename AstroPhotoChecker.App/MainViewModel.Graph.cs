@@ -49,6 +49,8 @@ public partial class MainViewModel
         new("星の伸び（基準比）", FrameEvaluator.Elongation, true),
         new("星の数（基準比）", FrameEvaluator.StarCount, false),
         new("背景の明るさ（基準比）", FrameEvaluator.Background, true),
+        new("透明度（対応した星の明るさの比）", FrameEvaluator.Flux, false),
+        new("ドリフト（px/分）", DriftRateKey, true),
     ];
 
     /// <summary>幅が狭い配信用レイアウトのとき true。罫線・ラベルを間引く。</summary>
@@ -85,12 +87,16 @@ public partial class MainViewModel
         RefreshGraph();
     }
 
+    /// <summary>ドリフトの速さのグラフのキー（比ではなく、センサーの画素/分）。</summary>
+    public const string DriftRateKey = "driftRate";
+
     private void AddGraphPoint(FrameAnalysis a, EvaluationResult r)
     {
         var t = Jst.FromUtc(a.Capture.ObservationTimeUtc);
         var ratios = r.IsReference
-            ? Charts.ToDictionary(c => c.Key, _ => 1.0)
+            ? Charts.ToDictionary(c => c.Key, c => c.Key == DriftRateKey ? double.NaN : 1.0)
             : r.RatioToReference.ToDictionary(kv => kv.Key, kv => kv.Value);
+        if (r.Position is { Matched: true } p) ratios[DriftRateKey] = p.DriftRatePxPerMin;
         _graphPoints.Add(new GraphPoint(t, ratios));
         RefreshGraph();
     }
@@ -124,6 +130,8 @@ public partial class MainViewModel
                 FrameEvaluator.Fwhm => (th.FwhmCaution, th.FwhmWarning),
                 FrameEvaluator.Elongation => (th.ElongationCaution, th.ElongationWarning),
                 FrameEvaluator.StarCount => (th.StarCountCaution, th.StarCountWarning),
+                FrameEvaluator.Flux => (th.FluxCaution, th.FluxWarning),
+                DriftRateKey => (th.DriftRateCaution, th.DriftRateWarning),
                 _ => (th.BackgroundCaution, th.BackgroundWarning),
             };
             var values = _graphPoints
@@ -143,7 +151,7 @@ public partial class MainViewModel
                     LabelsPaint = NewLabelPaint(),
                     SeparatorsPaint = NewSeparatorPaint(),
                     TextSize = CompactGraph ? 10 : 11,
-                    MinLimit = c.HigherIsWorse ? Math.Min(0.8, minV * 0.95) : Math.Min(warning * 0.9, minV * 0.95),
+                    MinLimit = c.Key == DriftRateKey ? 0 : c.HigherIsWorse ? Math.Min(0.8, minV * 0.95) : Math.Min(warning * 0.9, minV * 0.95),
                     MaxLimit = c.HigherIsWorse ? Math.Max(warning * 1.1, maxV * 1.05) : Math.Max(1.2, maxV * 1.05),
                     Labeler = v => v.ToString("0.0#"),
                 },

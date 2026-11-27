@@ -50,6 +50,8 @@ public sealed record FrameAnalysis
     public double? FwhmArcsec => Capture.NominalPixelScaleArcsec is { } s ? FwhmPx * s : null;
 
     public required IReadOnlyList<StarMeasurement> Stars { get; init; }
+    /// <summary>二重像（ガイドの跳び）の検出結果。</summary>
+    public DoubleImageResult DoubleImage { get; init; } = DoubleImageResult.None;
     public required long ElapsedMs { get; init; }
 }
 
@@ -120,6 +122,7 @@ public sealed class FrameAnalyzer
                 : Robust.Median(stars.OrderByDescending(s => s.Flux).Take(TopStarsForFlux).Select(s => s.Flux)) / white,
             MedianSnr = Med(s => s.Snr),
             Stars = stars,
+            DoubleImage = DoubleImageDetector.Detect(det.Residual, w, h, stars, bin),
             ElapsedMs = sw.ElapsedMilliseconds,
         };
     }

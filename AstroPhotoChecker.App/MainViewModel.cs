@@ -56,6 +56,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string elongationText = "-";
     [ObservableProperty] private string backgroundText = "-";
     [ObservableProperty] private string altitudeText = "-";
+    [ObservableProperty] private string positionText = "-";
     [ObservableProperty] private string countText = "0";
     [ObservableProperty] private string countDetailText = "";
     [ObservableProperty] private string totalExposureText = "";
@@ -147,6 +148,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (r.Level != CheckLevel.Warning) _exposureGood += exp;
         UpdateCounts();
         UpdateInfo(a);
+        UpdatePosition(r);
         AddGraphPoint(a, r);
 
         var bmp = ToBitmap(fr.Display);
@@ -170,6 +172,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         CountText = _frames.ToString();
         CountDetailText = $"注意 {_cautions}  警告 {_warnings}";
         TotalExposureText = $"採用 {_exposureGood / 60:F0} 分 / 全 {_exposureAll / 60:F0} 分";
+    }
+
+    private void UpdatePosition(EvaluationResult r)
+    {
+        if (r.IsReference) { PositionText = "基準（ずれ 0）"; return; }
+        if (r.Position is not { } p) { PositionText = "-"; return; }
+        if (!p.Matched) { PositionText = "星の並びが基準と合わない"; return; }
+        var drift = double.IsNaN(p.DriftRatePxPerMin) ? "" : $"  ドリフト {p.DriftRatePxPerMin:F1} px/分";
+        var flip = p.MeridianFlipped ? "（子午線反転後）" : "";
+        double rot = p.MeridianFlipped ? Math.IEEERemainder(p.RotationDeg - 180, 360) : Math.IEEERemainder(p.RotationDeg, 360);
+        PositionText = $"ずれ {p.DxPx:+0;-0}, {p.DyPx:+0;-0} px  回転 {rot:+0.00;-0.00}°{flip}{drift}";
     }
 
     private void UpdateInfo(FrameAnalysis a)

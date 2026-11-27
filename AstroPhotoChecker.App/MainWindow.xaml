@@ -98,7 +98,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                            <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Text="対象" Style="{StaticResource InfoLabel}"/>
                         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ObjectText}" Style="{StaticResource InfoValue}"/>
@@ -116,8 +116,10 @@
                         <TextBlock Grid.Row="6" Grid.Column="1" Style="{StaticResource InfoValue}">
                             <Run Text="{Binding BackgroundText, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding AltitudeText, Mode=OneWay}"/>
                         </TextBlock>
-                        <TextBlock x:Name="ReferenceLabel" Grid.Row="7" Text="基準" Style="{StaticResource InfoLabel}"/>
-                        <TextBlock x:Name="ReferenceValue" Grid.Row="7" Grid.Column="1" Text="{Binding ReferenceText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="7" Text="位置" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock Grid.Row="7" Grid.Column="1" Text="{Binding PositionText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock x:Name="ReferenceLabel" Grid.Row="8" Text="基準" Style="{StaticResource InfoLabel}"/>
+                        <TextBlock x:Name="ReferenceValue" Grid.Row="8" Grid.Column="1" Text="{Binding ReferenceText}" Style="{StaticResource InfoValue}"/>
                     </Grid>
                 </Grid>
             </Border>

@@ -43,6 +43,15 @@ public sealed class SettingsWindow : Window
         Number("基準を入れ替える最初の枚数", () => t.ReferenceWarmupFrames, v => t = t with { ReferenceWarmupFrames = (int)v });
         Number("FWHM のエアマス補正の指数（0 で補正なし）", () => t.FwhmAirmassExponent, v => t = t with { FwhmAirmassExponent = v });
         Number("直近の正常フレームを基準に使う枚数", () => t.BaselineWindow, v => t = t with { BaselineWindow = (int)v });
+
+        Section("位置・ガイドの判定（注意 / 警告）");
+        Check("二重像（ガイドの跳び）を警告にする", () => t.DoubleImageWarning, v => t = t with { DoubleImageWarning = v });
+        Pair("基準と重なる範囲（割合、減少）", () => t.OverlapCaution, () => t.OverlapWarning, (c, w) => t = t with { OverlapCaution = c, OverlapWarning = w });
+        Pair("ドリフト（センサーの画素/分）", () => t.DriftRateCaution, () => t.DriftRateWarning, (c, w) => t = t with { DriftRateCaution = c, DriftRateWarning = w });
+        Number("ドリフトを求める時間（分）", () => t.DriftWindowMinutes, v => t = t with { DriftWindowMinutes = v });
+        Pair("視野の回転（度、子午線反転は除く）", () => t.RotationCautionDeg, () => t.RotationWarningDeg, (c, w) => t = t with { RotationCautionDeg = c, RotationWarningDeg = w });
+        Number("跳びとみなす最小の移動量（センサーの画素）", () => t.JumpMinPx, v => t = t with { JumpMinPx = v });
+        Number("センサー温度の許容差（℃）", () => t.SensorTempToleranceC, v => t = t with { SensorTempToleranceC = v });
         _apply.Add(() => { _edit.Thresholds = t; return null; });
 
         Section("監視");

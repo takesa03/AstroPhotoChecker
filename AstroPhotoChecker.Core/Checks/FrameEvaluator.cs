@@ -1,4 +1,5 @@
 using AstroPhotoChecker.Core.Analysis;
+using AstroPhotoChecker.Core.Registration;
 
 namespace AstroPhotoChecker.Core.Checks;
 
@@ -49,6 +50,32 @@ public sealed record CheckThresholds
     /// FWHM をエアマスの何乗で割って比べるか（シーイングは高度が下がると悪くなるため）。0 なら補正しない。
     /// </summary>
     public double FwhmAirmassExponent { get; init; } = 0.6;
+
+    // ── 位置（P3）──
+    /// <summary>二重像（ガイドの跳び）を警告にする。</summary>
+    public bool DoubleImageWarning { get; init; } = true;
+    /// <summary>基準と重なる範囲の割合（スタックに使える範囲）。注意 / 警告。</summary>
+    public double OverlapCaution { get; init; } = 0.90;
+    public double OverlapWarning { get; init; } = 0.75;
+    /// <summary>ドリフト（ずれの進む速さ、センサーの画素/分）。注意 / 警告。ディザリングのばらつきは除いて、傾向だけを見る。</summary>
+    public double DriftRateCaution { get; init; } = 1.0;
+    public double DriftRateWarning { get; init; } = 3.0;
+    /// <summary>傾向を求めるのに使う直近の時間（分）と最小の枚数。</summary>
+    public double DriftWindowMinutes { get; init; } = 60;
+    public int DriftMinFrames { get; init; } = 4;
+    /// <summary>前のフレームからの跳び：「最近の移動量の中央値 × この倍数」と <see cref="JumpMinPx"/> の大きい方を超えたら注意。</summary>
+    public double JumpFactor { get; init; } = 5;
+    public double JumpMinPx { get; init; } = 80;
+    /// <summary>基準からの回転（度、子午線反転の 180° は除く）。注意 / 警告。</summary>
+    public double RotationCautionDeg { get; init; } = 0.5;
+    public double RotationWarningDeg { get; init; } = 2.0;
+    /// <summary>センサー温度の基準との差（℃）がこれを超えたら注意（ダークが合わなくなる）。</summary>
+    public double SensorTempToleranceC { get; init; } = 2.0;
+    /// <summary>
+    /// 同じグループで前のフレームからこの時間（分）以上空いたら、基準を選び直す（0 なら選び直さない）。
+    /// 撮影の中断・再開では、導入し直し・ピント合わせ・空の状態の変化で条件が変わるため（参考データ M27 で確認）。
+    /// </summary>
+    public double ResetGapMinutes { get; init; } = 20;
 }
 
 /// <summary>判定結果。比はすべて「このフレーム / 基準」。</summary>
@@ -63,8 +90,36 @@ public sealed record EvaluationResult
     public required IReadOnlyDictionary<string, double> RatioToReference { get; init; }
     /// <summary>直近の正常フレームの中央値に対する比。</summary>
     public required IReadOnlyDictionary<string, double> RatioToRecent { get; init; }
+    /// <summary>位置合わせの結果（基準に対するずれ・回転・重なり・ドリフト）。</summary>
+    public PositionInfo? Position { get; init; }
     /// <summary>除外を勧めるか（警告のとき）。</summary>
     public bool RecommendReject => Level == CheckLevel.Warning;
+}
+
+/// <summary>位置合わせの結果。長さはセンサーの画素。</summary>
+public sealed record PositionInfo
+{
+    public required bool Matched { get; init; }
+    public int MatchedStars { get; init; }
+    /// <summary>グループの基準に対する画面中央のずれ。</summary>
+    public double DxPx { get; init; }
+    public double DyPx { get; init; }
+    public double ShiftPx => Math.Sqrt(DxPx * DxPx + DyPx * DyPx);
+    /// <summary>基準からの回転（度、画像座標。子午線反転なら 180° 前後）。</summary>
+    public double RotationDeg { get; init; }
+    /// <summary>子午線反転の後か（基準と PIERSIDE が違う、または 180° 回っている）。</summary>
+    public bool MeridianFlipped { get; init; }
+    /// <summary>基準と重なる範囲の割合（0〜1）。</summary>
+    public double Overlap { get; init; } = double.NaN;
+    /// <summary>対応した星どうしの明るさの比（中央値）。透明度の目安。</summary>
+    public double MatchedFluxRatio { get; init; } = double.NaN;
+    /// <summary>ドリフト（全グループ共通の位置の基準からのずれ）。</summary>
+    public double DriftDxPx { get; init; } = double.NaN;
+    public double DriftDyPx { get; init; } = double.NaN;
+    /// <summary>ずれの進む速さ（センサーの画素/分）。求められなければ NaN。</summary>
+    public double DriftRatePxPerMin { get; init; } = double.NaN;
+    /// <summary>前のフレームからの移動量（センサーの画素）。</summary>
+    public double StepPx { get; init; } = double.NaN;
 }
 
 /// <summary>
@@ -84,9 +139,17 @@ public sealed class FrameEvaluator
         public FrameAnalysis? Reference;
         public readonly List<FrameAnalysis> Recent = new();
         public int FramesSeen;
+        public DateTime? LastTime;
     }
 
     private readonly Dictionary<string, GroupState> _groups = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// ドリフトはフィルターをまたいだ 1 本の時系列で見る（フィルターを替えても架台の追尾は続いているため）。
+    /// 位置の基準は最初に基準になったフレーム。
+    /// </summary>
+    private FrameAnalysis? _driftReference;
+    private readonly List<(DateTime T, double Dx, double Dy)> _track = new();
 
     public FrameEvaluator(CheckThresholds? thresholds = null) => Thresholds = thresholds ?? new CheckThresholds();
 
@@ -98,9 +161,17 @@ public sealed class FrameEvaluator
     public void SetReference(FrameAnalysis a)
     {
         var g = Group(a.Capture.FilterGroup);
+        var old = g.Reference;
         g.Reference = a;
         g.Recent.Clear();
         g.Recent.Add(a);
+        // 位置の基準がこのグループの古い基準だったら、一緒に替える
+        if (_driftReference == null || ReferenceEquals(_driftReference, old))
+        {
+            _driftReference = a;
+            _track.Clear();
+            _track.Add((a.Capture.ObservationTimeUtc, 0, 0));
+        }
     }
 
     private GroupState Group(string key)
@@ -116,12 +187,26 @@ public sealed class FrameEvaluator
         var key = a.Capture.FilterGroup;
         var g = Group(key);
 
+        // 時間が空いたら基準を選び直す
+        var now = a.Capture.ObservationTimeUtc;
+        bool restarted = false;
+        if (g.Reference != null && g.LastTime is { } lastT && t.ResetGapMinutes > 0 && (now - lastT).TotalMinutes >= t.ResetGapMinutes)
+        {
+            if (ReferenceEquals(_driftReference, g.Reference)) { _driftReference = null; _track.Clear(); }
+            g.Reference = null;
+            g.Recent.Clear();
+            g.FramesSeen = 0;
+            restarted = true;
+        }
+        g.LastTime = now;
+
         if (g.Reference == null)
         {
             if (a.MeasuredCount >= t.MinStarsForReference)
             {
                 SetReference(a);
                 var refReasons = new List<string> { "基準フレーム" };
+                if (restarted) refReasons.Add($"撮影の再開（{t.ResetGapMinutes:0} 分以上の空き）で基準を選び直した");
                 var refLevel = CheckLevel.Normal;
                 if (ReferenceLooksTrailed(a))
                 {
@@ -166,6 +251,9 @@ public sealed class FrameEvaluator
         // 基準自体が流れているときは、伸びの基準値を上限で頭打ちにする（流れた基準と比べると流れを見逃すため）
         if (ReferenceLooksTrailed(refA)) refValues[Elongation] = Math.Min(refValues[Elongation], t.ReferenceMaxElongation);
         var toRef = Ratios(a, refValues);
+        var pos = Locate(a, refA);
+        // 対応した星どうしの明るさの比があれば、透明度はそちらで見る（明るい星の上位の比より正確）
+        if (!double.IsNaN(pos.MatchedFluxRatio)) toRef[Flux] = pos.MatchedFluxRatio;
         var recent = new Dictionary<string, double>
         {
             [Fwhm] = Robust.Median(g.Recent.Select(CorrectedFwhm)),
@@ -223,6 +311,32 @@ public sealed class FrameEvaluator
         double bg = Worst(Background, true);
         Raise(Level(bg, t.BackgroundCaution, t.BackgroundWarning, true), $"背景が明るくなった（{bg:F2} 倍、薄明・月・光害・雲）");
 
+        // ── 二重像（ガイドの跳び）──
+        var dbl = a.DoubleImage;
+        if (dbl.Detected && t.DoubleImageWarning)
+            Raise(CheckLevel.Warning, $"星が二重になっている（ガイドの跳び、間隔 {dbl.SeparationPx:F1} px、向き {dbl.AngleDeg:F0}°）");
+
+        // ── 位置（ずれ・重なり・ドリフト・跳び・回転）──
+        if (a.MeasuredCount >= t.MinStarsForReference && refA.MeasuredCount >= t.MinStarsForReference && !pos.Matched)
+            Raise(CheckLevel.Warning, "星の並びが基準と合わない（視野が大きく外れた・雲・別の対象）");
+        if (pos.Matched)
+        {
+            Raise(Level(pos.Overlap, t.OverlapCaution, t.OverlapWarning, false), $"基準と重なる範囲が減った（{pos.Overlap:P0}、ずれ {pos.ShiftPx:F0} px）");
+            if (!double.IsNaN(pos.DriftRatePxPerMin))
+                Raise(Level(pos.DriftRatePxPerMin, t.DriftRateCaution, t.DriftRateWarning, true), $"位置が流れ続けている（ドリフト {pos.DriftRatePxPerMin:F1} px/分）");
+            double rot = Math.Abs(pos.MeridianFlipped ? Math.IEEERemainder(pos.RotationDeg - 180, 360) : Math.IEEERemainder(pos.RotationDeg, 360));
+            Raise(Level(rot, t.RotationCautionDeg, t.RotationWarningDeg, true), $"視野が回転している（{rot:F2}°、極軸のずれ・経緯台の視野回転）");
+            if (JumpLimit() is { } lim && pos.StepPx > lim)
+                Raise(CheckLevel.Caution, $"位置が大きく跳んだ（前のフレームから {pos.StepPx:F0} px）");
+            if (pos.MeridianFlipped) reasons.Add("子午線反転後");
+        }
+
+        // ── 撮影条件の不一致 ──
+        foreach (var (lv, why) in CaptureMismatches(a, refA)) Raise(lv, why);
+
+        if (pos.Matched && !double.IsNaN(pos.DriftDxPx)) _track.Add((a.Capture.ObservationTimeUtc, pos.DriftDxPx, pos.DriftDyPx));
+        while (_track.Count > 200) _track.RemoveAt(0);
+
         if (level == CheckLevel.Normal)
         {
             g.Recent.Add(a);
@@ -232,8 +346,128 @@ public sealed class FrameEvaluator
         return new EvaluationResult
         {
             Level = level, Reasons = reasons, FilterGroup = key, IsReference = false, ReferenceFile = refA.FilePath,
-            RatioToReference = toRef, RatioToRecent = toRecent,
+            RatioToReference = toRef, RatioToRecent = toRecent, Position = pos,
         };
+    }
+
+    /// <summary>グループの基準と、位置の基準（全グループ共通）に対して星を対応づける。</summary>
+    private PositionInfo Locate(FrameAnalysis a, FrameAnalysis refA)
+    {
+        var m = StarMatcher.Match(refA.Stars, a.Stars);
+        if (!m.Success) return new PositionInfo { Matched = false };
+        int bin = a.BinFactor;
+        double cx = a.AnalysisWidth / 2.0, cy = a.AnalysisHeight / 2.0;
+        var (dx, dy) = m.Transform.CenterShift(cx, cy);
+        double rot = m.Transform.RotationDeg;
+        bool flipped = !string.IsNullOrEmpty(a.Capture.PierSide) && !string.IsNullOrEmpty(refA.Capture.PierSide)
+            ? !string.Equals(a.Capture.PierSide, refA.Capture.PierSide, StringComparison.OrdinalIgnoreCase)
+            : Math.Abs(Math.IEEERemainder(rot - 180, 360)) < 20;
+
+        var ratios = m.Pairs.Where(p => p.Ref.Snr > 20 && p.Cur.Snr > 5).Select(p => p.Cur.Flux / p.Ref.Flux).ToList();
+        double fluxRatio = ratios.Count >= 5 ? Robust.Median(ratios) : double.NaN;
+
+        // 位置の基準（全グループ共通）に対するずれ
+        double ddx = dx * bin, ddy = dy * bin;
+        if (_driftReference != null && !ReferenceEquals(_driftReference, refA))
+        {
+            var md = StarMatcher.Match(_driftReference.Stars, a.Stars);
+            if (md.Success)
+            {
+                var (x, y) = md.Transform.CenterShift(_driftReference.AnalysisWidth / 2.0, _driftReference.AnalysisHeight / 2.0);
+                ddx = x * _driftReference.BinFactor; ddy = y * _driftReference.BinFactor;
+            }
+            else { ddx = double.NaN; ddy = double.NaN; }
+        }
+
+        double step = double.NaN;
+        if (_track.Count > 0 && !double.IsNaN(ddx))
+        {
+            var last = _track[^1];
+            step = Math.Sqrt((ddx - last.Dx) * (ddx - last.Dx) + (ddy - last.Dy) * (ddy - last.Dy));
+        }
+
+        return new PositionInfo
+        {
+            Matched = true,
+            MatchedStars = m.MatchedCount,
+            DxPx = dx * bin,
+            DyPx = dy * bin,
+            RotationDeg = rot,
+            MeridianFlipped = flipped,
+            Overlap = Overlap(m.Transform, a.AnalysisWidth, a.AnalysisHeight),
+            MatchedFluxRatio = fluxRatio,
+            DriftDxPx = ddx,
+            DriftDyPx = ddy,
+            DriftRatePxPerMin = double.IsNaN(ddx) ? double.NaN : DriftRate(a.Capture.ObservationTimeUtc, ddx, ddy),
+            StepPx = step,
+        };
+    }
+
+    /// <summary>基準の画面のうち、このフレームの画面に入る割合（格子の点で数える）。</summary>
+    private static double Overlap(SimilarityTransform t, int w, int h)
+    {
+        const int n = 24;
+        int inside = 0;
+        for (int j = 0; j < n; j++)
+            for (int i = 0; i < n; i++)
+            {
+                var (x, y) = t.Apply((i + 0.5) * w / n, (j + 0.5) * h / n);
+                if (x >= 0 && y >= 0 && x < w && y < h) inside++;
+            }
+        return (double)inside / (n * n);
+    }
+
+    /// <summary>
+    /// 直近のずれの傾向（直線の当てはめ）から、ずれの進む速さを求める（画素/分）。
+    /// ディザリングのばらつきは傾向の周りの散らばりになるので、速さには入らない。
+    /// </summary>
+    private double DriftRate(DateTime t, double dx, double dy)
+    {
+        var from = t.AddMinutes(-Thresholds.DriftWindowMinutes);
+        var pts = _track.Where(p => p.T >= from && !double.IsNaN(p.Dx)).Append((T: t, Dx: dx, Dy: dy)).ToList();
+        if (pts.Count < Thresholds.DriftMinFrames) return double.NaN;
+        double span = (pts[^1].T - pts[0].T).TotalMinutes;
+        if (span < 5) return double.NaN;
+        double tm = pts.Average(p => (p.T - pts[0].T).TotalMinutes);
+        double sxx = 0, sx = 0, sy = 0;
+        foreach (var p in pts)
+        {
+            double u = (p.T - pts[0].T).TotalMinutes - tm;
+            sxx += u * u; sx += u * p.Dx; sy += u * p.Dy;
+        }
+        if (sxx <= 0) return double.NaN;
+        return Math.Sqrt((sx / sxx) * (sx / sxx) + (sy / sxx) * (sy / sxx));
+    }
+
+    /// <summary>跳びとみなす移動量（最近の移動量の中央値 × 倍数、最小値あり）。</summary>
+    private double? JumpLimit()
+    {
+        if (_track.Count < 1) return null;
+        var steps = new List<double>();
+        for (int i = Math.Max(1, _track.Count - 10); i < _track.Count; i++)
+        {
+            var (_, x0, y0) = _track[i - 1];
+            var (_, x1, y1) = _track[i];
+            steps.Add(Math.Sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
+        }
+        double typical = steps.Count > 0 ? Robust.Median(steps) : 0;
+        return Math.Max(Thresholds.JumpMinPx, typical * Thresholds.JumpFactor);
+    }
+
+    /// <summary>撮影条件が基準と違うか（ダーク・フラットとの組み合わせミスを防ぐ）。</summary>
+    private IEnumerable<(CheckLevel, string)> CaptureMismatches(FrameAnalysis a, FrameAnalysis r)
+    {
+        var c = a.Capture; var rc = r.Capture;
+        static bool Diff(double? x, double? y) => x is { } p && y is { } q && Math.Abs(p - q) > 1e-6;
+        if (Diff(c.ExposureSec, rc.ExposureSec)) yield return (CheckLevel.Warning, $"露出時間が基準と違う（{c.ExposureSec:0.##} s ／ 基準 {rc.ExposureSec:0.##} s）");
+        if (Diff(c.Gain, rc.Gain)) yield return (CheckLevel.Warning, $"ゲインが基準と違う（{c.Gain:0.##} ／ 基準 {rc.Gain:0.##}）");
+        if (Diff(c.Offset, rc.Offset)) yield return (CheckLevel.Warning, $"オフセットが基準と違う（{c.Offset:0.##} ／ 基準 {rc.Offset:0.##}）");
+        if (c.BinX != rc.BinX || c.BinY != rc.BinY) yield return (CheckLevel.Warning, $"ビニングが基準と違う（{c.BinX}×{c.BinY} ／ 基準 {rc.BinX}×{rc.BinY}）");
+        if (c.Width is { } w && rc.Width is { } rw && (w != rw || c.Height != rc.Height)) yield return (CheckLevel.Warning, $"画像サイズが基準と違う（{w}×{c.Height} ／ 基準 {rw}×{rc.Height}）");
+        if (!string.IsNullOrEmpty(c.ReadoutMode) && !string.IsNullOrEmpty(rc.ReadoutMode) && c.ReadoutMode != rc.ReadoutMode)
+            yield return (CheckLevel.Warning, $"読み出しモードが基準と違う（{c.ReadoutMode} ／ 基準 {rc.ReadoutMode}）");
+        if (c.SensorTempC is { } tc && rc.SensorTempC is { } rt && Math.Abs(tc - rt) > Thresholds.SensorTempToleranceC)
+            yield return (CheckLevel.Caution, $"センサー温度が基準と {tc - rt:+0.0;-0.0}℃ 違う（{tc:0.0}℃）");
     }
 
     /// <summary>基準として使うには星が流れすぎているか。</summary>

@@ -205,6 +205,41 @@ public partial class MainViewModel : ObservableObject, IDisposable
         TotalExposureText = $"採用 {_exposureGood / 60:F0} 分 / 全 {_exposureAll / 60:F0} 分";
     }
 
+    /// <summary>プレートソルブが終わって、天体の表示が変わるとき。</summary>
+    public event Action? ObjectsChanged;
+
+    private AstroPhotoChecker.Astrometry.DeepSkyCatalog? _catalog;
+    private bool _catalogTried;
+    private readonly Dictionary<string, IReadOnlyList<AstroPhotoChecker.Astrometry.Annotation>> _annotationCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 表示中のフレームの天体（解析画像の座標）。プレートソルブしたフレームはその解から、解いていないフレームは
+    /// グループの基準フレームの解と星の位置合わせの変換から求める。
+    /// </summary>
+    public IReadOnlyList<AstroPhotoChecker.Astrometry.Annotation> AnnotationsFor(ShownFrame f)
+    {
+        if (f.Analysis is not { } a) return [];
+        if (_annotationCache.TryGetValue(a.FilePath, out var cached)) return cached;
+        if (!_catalogTried) { _catalogTried = true; _catalog = AstroPhotoChecker.Astrometry.DeepSkyCatalog.Load(Settings.CatalogPath); }
+        if (_catalog == null) return [];
+        double scale = 1.0 / a.BinFactor;
+        IReadOnlyList<AstroPhotoChecker.Astrometry.Annotation> result = [];
+        if (Solutions.TryGetValue(a.FilePath, out var s) && s.Success)
+            result = AstroPhotoChecker.Astrometry.Annotator.Find(s.Wcs!, _catalog, scale);
+        else if (f.Evaluation?.ReferenceFile is { } refPath && Solutions.TryGetValue(refPath, out var rs) && rs.Success
+                 && f.Evaluation.Position is { Matched: true, Transform: { } t })
+        {
+            result = AstroPhotoChecker.Astrometry.Annotator.Find(rs.Wcs!, _catalog, scale).Select(an =>
+            {
+                var (x, y) = t.Apply(an.X, an.Y);
+                return an with { X = x, Y = y, MajorPx = an.MajorPx * t.Scale, MinorPx = an.MinorPx * t.Scale, AngleDeg = an.AngleDeg + t.RotationDeg };
+            }).ToList();
+        }
+        else return [];   // まだ解けていない（あとで解けたら作り直す）
+        _annotationCache[a.FilePath] = result;
+        return result;
+    }
+
     private void OnSolved(string path, AstroPhotoChecker.Astrometry.SolveResult res)
     {
         var name = Path.GetFileName(path);
@@ -214,6 +249,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
         Solutions[path] = res;
+        _annotationCache.Clear();
+        ObjectsChanged?.Invoke();
         var item = History.FirstOrDefault(h => string.Equals(h.Path, path, StringComparison.OrdinalIgnoreCase));
         if (item != null) item.Solve = res;
         var c = item?.Analysis.Capture;

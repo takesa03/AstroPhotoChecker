@@ -23,6 +23,8 @@
                 <Button Content="2:1" Padding="10,3" Margin="0,0,4,0" Tag="2" Click="Zoom_Click"/>
                 <Button Content="4:1" Padding="10,3" Margin="0,0,12,0" Tag="4" Click="Zoom_Click"/>
                 <CheckBox x:Name="StarsCheck" Content="星の印" VerticalAlignment="Center" Margin="0,0,10,0" Checked="Option_Changed" Unchecked="Option_Changed"/>
+                <CheckBox x:Name="ObjectsCheck" Content="天体" VerticalAlignment="Center" Margin="0,0,10,0" Checked="Option_Changed" Unchecked="Option_Changed"
+                          ToolTip="プレートソルブで分かった写野の銀河・星雲・星団・明るい恒星の名前を重ねる"/>
                 <CheckBox x:Name="LinesCheck" Content="線" VerticalAlignment="Center" Margin="0,0,10,0" Checked="Option_Changed" Unchecked="Option_Changed"
                           ToolTip="検出した人工衛星・飛行機・流星の線を重ねる"/>
                 <CheckBox x:Name="InfoCheck" Content="情報" VerticalAlignment="Center" Margin="0,0,10,0" Checked="Option_Changed" Unchecked="Option_Changed"/>

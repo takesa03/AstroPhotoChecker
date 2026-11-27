@@ -317,7 +317,9 @@ public sealed class FrameMonitor : IDisposable
                 {
                     EvaluationResult ev;
                     lock (_gate) ev = _evaluations.GetValueOrDefault(path, r);
-                    try { _journal.Append(_journal.CreateRecord(a, ev, extraMetrics: res.ToMetrics(a.Capture))); }
+                    var catalog = AstroPhotoChecker.Astrometry.DeepSkyCatalog.Load(_settings.CatalogPath);
+                    var objects = catalog == null ? null : AstroPhotoChecker.Astrometry.Annotator.ToRecords(AstroPhotoChecker.Astrometry.Annotator.Find(res.Wcs!, catalog));
+                    try { _journal.Append(_journal.CreateRecord(a, ev, extraMetrics: res.ToMetrics(a.Capture), objects: objects)); }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Message?.Invoke($"記録を書き込めません: {e.Message}"); }
                 }
                 FrameSolved?.Invoke(path, res);

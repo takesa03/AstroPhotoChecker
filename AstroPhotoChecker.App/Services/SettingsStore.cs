@@ -86,6 +86,11 @@ public class AppSettings
     public bool EnlargeShowStars { get; set; } = false;
     /// <summary>拡大ウィンドウで検出した線（人工衛星・飛行機・流星）を表示する。</summary>
     public bool EnlargeShowLines { get; set; } = true;
+    /// <summary>拡大ウィンドウで写野の天体（アノテーション）を表示する。</summary>
+    public bool EnlargeShowObjects { get; set; } = true;
+
+    /// <summary>天体のカタログ（ASTAP に付いている deep_sky.csv）の場所。</summary>
+    public string CatalogPath => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(AstapPath) ?? "", "deep_sky.csv");
     /// <summary>拡大ウィンドウでファイル名・時刻・判定を表示する。</summary>
     public bool EnlargeShowInfo { get; set; } = true;
 

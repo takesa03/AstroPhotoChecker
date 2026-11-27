@@ -138,6 +138,8 @@ public sealed record PositionInfo
     public double DriftRatePxPerMin { get; init; } = double.NaN;
     /// <summary>前のフレームからの移動量（センサーの画素）。</summary>
     public double StepPx { get; init; } = double.NaN;
+    /// <summary>グループの基準（解析画像の座標）からこのフレームへの変換。基準の座標・アノテーションを写すのに使う。</summary>
+    public SimilarityTransform? Transform { get; init; }
 }
 
 /// <summary>
@@ -450,6 +452,7 @@ public sealed class FrameEvaluator
             DriftDyPx = ddy,
             DriftRatePxPerMin = double.IsNaN(ddx) ? double.NaN : DriftRate(a.Capture.ObservationTimeUtc, ddx, ddy),
             StepPx = step,
+            Transform = m.Transform,
         };
     }
 

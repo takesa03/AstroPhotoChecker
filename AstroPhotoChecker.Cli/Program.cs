@@ -45,6 +45,7 @@ try
         "reject" => Reject(),
         "restore" => Restore(),
         "solve" => Solve(),
+        "annotate" => Annotate(),
         _ => Unknown(),
     };
 }
@@ -90,6 +91,9 @@ void PrintUsage()
           restore <folder> [--all | <相対パス>...]  除外フォルダから元の場所に戻す（引数なしは一覧）
           solve <file|folder>... [--astap <path>] [--radius 10]
                                          ASTAP でプレートソルブし、写野の中心・画素スケール・回転・実効焦点距離を表示
+               [--objects]               写野に入っている天体も表示（ASTAP の deep_sky.csv を使う）
+          annotate <file> -o <out.jpg> [--width 2000]
+                                         プレートソルブして、天体の名前を描き込んだ画像を書き出す（元画像は変更しない）
         """);
 }
 
@@ -384,11 +388,14 @@ int Restore()
 
 int Solve()
 {
+    bool objects = Flag("--objects");
     var solver = new AstapSolver
     {
         ExePath = Opt("--astap") ?? AstapSolver.DefaultPath,
         SearchRadiusDeg = double.Parse(Opt("--radius") ?? "10"),
     };
+    var catalog = objects ? DeepSkyCatalog.Load(Path.Combine(Path.GetDirectoryName(solver.ExePath)!, "deep_sky.csv")) : null;
+    if (objects && catalog == null) Console.Error.WriteLine("deep_sky.csv が見つからないので天体は表示しません");
     if (!solver.IsAvailable) { Console.Error.WriteLine($"ASTAP が見つかりません: {solver.ExePath}（--astap で指定）"); return 1; }
     var reader = new CaptureInfoReader();
     var files = rest.SelectMany(p => Directory.Exists(p)
@@ -406,12 +413,65 @@ int Solve()
         Console.WriteLine($"  画角      {r.FieldWidthDeg:F3}° × {r.FieldHeightDeg:F3}°");
         if (r.EffectiveFocalLengthMm(c) is { } fl)
             Console.WriteLine($"  焦点距離  実効 {fl:F1} mm（公称 {Fmt(c.FocalLengthMm, "F0")} mm、{(c.FocalLengthMm is > 0 ? $"{(fl / c.FocalLengthMm.Value - 1) * 100:+0.0;-0.0}%" : "-")}）  F{(c.FocalRatio is > 0 && c.FocalLengthMm is > 0 ? (fl / (c.FocalLengthMm!.Value / c.FocalRatio!.Value)).ToString("F2") : "-")}");
+        if (catalog != null)
+        {
+            var list = Annotator.Find(r.Wcs!, catalog);
+            Console.WriteLine($"  天体      {list.Count} 個");
+            foreach (var an in list)
+                Console.WriteLine($"    {an.Object.Kind,-9} {an.Object.DisplayName}  ({an.X:F0}, {an.Y:F0}) px  {(an.Object.MajorArcmin > 0 ? $"{an.Object.MajorArcmin:0.#}′" : "")}");
+        }
         if (c.MountRaDeg is { } mra && c.MountDecDeg is { } mdec)
         {
             double dra = (r.CenterRaDeg!.Value - mra) * Math.Cos(mdec * Math.PI / 180) * 3600, ddec = (r.CenterDecDeg!.Value - mdec) * 3600;
             Console.WriteLine($"  架台との差 RA {dra:+0;-0}\"  Dec {ddec:+0;-0}\"");
         }
     }
+    return 0;
+}
+
+int Annotate()
+{
+    var outPath = Opt("-o") ?? throw new ArgumentException("-o <出力ファイル> が必要です");
+    int width = int.Parse(Opt("--width") ?? "2000");
+    if (rest.Count != 1) { Console.Error.WriteLine("ファイルを1つ指定してください"); return 1; }
+    var src = Path.GetFullPath(rest[0]);
+    if (string.Equals(src, Path.GetFullPath(outPath), StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("出力先が元画像と同じです");
+    var solver = new AstapSolver();
+    var catalog = DeepSkyCatalog.Load(Path.Combine(Path.GetDirectoryName(solver.ExePath)!, "deep_sky.csv"));
+    if (!solver.IsAvailable || catalog == null) { Console.Error.WriteLine("ASTAP と deep_sky.csv が必要です"); return 1; }
+
+    var c = new CaptureInfoReader().ReadFromFile(src);
+    var r = solver.SolveAsync(src, c).GetAwaiter().GetResult();
+    if (!r.Success) { Console.Error.WriteLine($"プレートソルブに失敗: {r.Message}"); return 1; }
+    var img = ImageLoader.Load(src);
+    var disp = Debayer.ForDisplay(img.Image);
+    double scale = (double)disp.Width / img.Image.Width;   // スーパーピクセルなら 0.5
+    var objects = Annotator.Find(r.Wcs!, catalog, scale);
+
+    var settings = new StretchSettings();
+    var bytes = Stretch.ToDisplay8(disp, Stretch.Resolve(disp, settings), settings);
+    using var mat = new OpenCvSharp.Mat(disp.Height, disp.Width, disp.Channels == 3 ? OpenCvSharp.MatType.CV_8UC3 : OpenCvSharp.MatType.CV_8UC1);
+    System.Runtime.InteropServices.Marshal.Copy(bytes, 0, mat.Data, bytes.Length);
+    using var color = new OpenCvSharp.Mat();
+    if (disp.Channels == 1) OpenCvSharp.Cv2.CvtColor(mat, color, OpenCvSharp.ColorConversionCodes.GRAY2BGR); else mat.CopyTo(color);
+    double f = width > 0 && color.Width > width ? (double)width / color.Width : 1;
+    using var small = new OpenCvSharp.Mat();
+    OpenCvSharp.Cv2.Resize(color, small, new OpenCvSharp.Size((int)(color.Width * f), (int)(color.Height * f)), 0, 0, OpenCvSharp.InterpolationFlags.Area);
+    var ink = new OpenCvSharp.Scalar(120, 220, 255);
+    foreach (var a in objects)
+    {
+        var center = new OpenCvSharp.Point((int)(a.X * f), (int)(a.Y * f));
+        if (a.MajorPx * f >= 6)
+            OpenCvSharp.Cv2.Ellipse(small, center, new OpenCvSharp.Size(a.MajorPx * f / 2, a.MinorPx * f / 2), a.AngleDeg, 0, 360, ink, 1, OpenCvSharp.LineTypes.AntiAlias);
+        else
+            OpenCvSharp.Cv2.Circle(small, center, 6, ink, 1, OpenCvSharp.LineTypes.AntiAlias);
+        // OpenCV の文字は英数字だけなので、名前の英数字の部分を描く（M31・NGC224 など）
+        var label = new string(a.Name.Where(ch => ch < 128).ToArray()).Trim();
+        if (label.Length > 0)
+            OpenCvSharp.Cv2.PutText(small, label, new OpenCvSharp.Point(center.X + 8, center.Y - 8), OpenCvSharp.HersheyFonts.HersheySimplex, 0.5, ink, 1, OpenCvSharp.LineTypes.AntiAlias);
+    }
+    OpenCvSharp.Cv2.ImWrite(outPath, small);
+    Console.WriteLine($"{Path.GetFileName(outPath)}: 天体 {objects.Count} 個（{string.Join("、", objects.Take(8).Select(o => o.Name))}{(objects.Count > 8 ? " …" : "")}）");
     return 0;
 }
 

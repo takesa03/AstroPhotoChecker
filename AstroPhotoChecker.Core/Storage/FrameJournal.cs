@@ -32,7 +32,12 @@ public sealed record FrameRecord
     public string? Reference { get; init; }
     public required IReadOnlyDictionary<string, string?> Capture { get; init; }
     public required IReadOnlyDictionary<string, double?> Metrics { get; init; }
+    /// <summary>写野に入っている天体（プレートソルブしたフレームだけ）。</summary>
+    public IReadOnlyList<ObjectRecord>? Objects { get; init; }
 }
+
+/// <summary>写野に入っている天体（アノテーション）の記録。座標はセンサーの画素（0 始まり・上の行から）。</summary>
+public sealed record ObjectRecord(string Name, IReadOnlyList<string> Names, string Kind, double RaDeg, double DecDeg, double X, double Y, double SizeArcmin);
 
 /// <summary>
 /// フレームの記録を撮影フォルダの JSONL に追記する。同じフレームを再判定したら新しい行を足し、
@@ -66,9 +71,11 @@ public sealed class FrameJournal
     public string Resolve(string relative) => Path.GetFullPath(Path.Combine(Folder, relative));
 
     /// <param name="extraMetrics">ほかの処理（プレートソルブなど）の指標。同じ名前は上書きする。</param>
-    public FrameRecord CreateRecord(FrameAnalysis a, EvaluationResult r, int? segment = null, IReadOnlyDictionary<string, double?>? extraMetrics = null)
+    public FrameRecord CreateRecord(FrameAnalysis a, EvaluationResult r, int? segment = null, IReadOnlyDictionary<string, double?>? extraMetrics = null,
+                                    IReadOnlyList<ObjectRecord>? objects = null)
     {
         var rec = CreateRecordCore(a, r, segment);
+        if (objects != null) rec = rec with { Objects = objects };
         if (extraMetrics == null || extraMetrics.Count == 0) return rec;
         var m = new Dictionary<string, double?>(rec.Metrics);
         foreach (var (k, v) in extraMetrics) m[k] = v is { } d && (double.IsNaN(d) || double.IsInfinity(d)) ? null : v;

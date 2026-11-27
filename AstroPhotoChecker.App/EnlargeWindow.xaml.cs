@@ -23,18 +23,23 @@ public partial class EnlargeWindow : Window
     private double _dragOffsetX, _dragOffsetY;
     private DateTime _lastClick;
 
-    public EnlargeWindow(AppSettings settings)
+    private readonly Func<ShownFrame, IReadOnlyList<AstroPhotoChecker.Astrometry.Annotation>>? _annotations;
+
+    public EnlargeWindow(AppSettings settings, Func<ShownFrame, IReadOnlyList<AstroPhotoChecker.Astrometry.Annotation>>? annotations = null)
     {
         _settings = settings;
+        _annotations = annotations;
         InitializeComponent();
         StarsCheck.IsChecked = settings.EnlargeShowStars;
         LinesCheck.IsChecked = settings.EnlargeShowLines;
+        ObjectsCheck.IsChecked = settings.EnlargeShowObjects;
         InfoCheck.IsChecked = settings.EnlargeShowInfo;
         SourceInitialized += (_, _) => PlaceOnMonitor();
         Closed += (_, _) =>
         {
             _settings.EnlargeShowStars = StarsCheck.IsChecked == true;
             _settings.EnlargeShowLines = LinesCheck.IsChecked == true;
+            _settings.EnlargeShowObjects = ObjectsCheck.IsChecked == true;
             _settings.EnlargeShowInfo = InfoCheck.IsChecked == true;
             SettingsStore.SaveApp(_settings);
         };
@@ -99,6 +104,7 @@ public partial class EnlargeWindow : Window
     {
         Overlay.Children.Clear();
         if (_frame?.Analysis is not { } a) return;
+        if (ObjectsCheck.IsChecked == true && _annotations != null && _frame != null) DrawObjects(_annotations(_frame));
         if (LinesCheck.IsChecked == true) DrawLines(a);
         if (StarsCheck.IsChecked != true) return;
         var brush = new SolidColorBrush(Color.FromArgb(200, 80, 220, 120));
@@ -122,6 +128,40 @@ public partial class EnlargeWindow : Window
                     Stroke = Brushes.Orange, StrokeThickness = thickness,
                 });
             }
+        }
+    }
+
+    /// <summary>プレートソルブがあとから終わったときに、重ねる表示だけを描き直す。</summary>
+    public void RefreshOverlay()
+    {
+        DrawOverlay();
+        ApplyTransform();
+    }
+
+    /// <summary>写野の天体を、楕円（大きさの分からないものは小さな円）と名前で重ねる。</summary>
+    private void DrawObjects(IReadOnlyList<AstroPhotoChecker.Astrometry.Annotation> list)
+    {
+        var stroke = new SolidColorBrush(Color.FromArgb(210, 120, 220, 255));
+        stroke.Freeze();
+        foreach (var an in list)
+        {
+            double w = Math.Max(an.MajorPx, 10 / _scale), h = Math.Max(an.MinorPx, 10 / _scale);
+            var e = new Ellipse
+            {
+                Width = w, Height = h, Stroke = stroke, StrokeThickness = Math.Max(0.5, 1.5 / _scale),
+                RenderTransform = new RotateTransform(an.AngleDeg, w / 2, h / 2),
+            };
+            Canvas.SetLeft(e, an.X + 0.5 - w / 2);
+            Canvas.SetTop(e, an.Y + 0.5 - h / 2);
+            Overlay.Children.Add(e);
+            var label = new TextBlock
+            {
+                Text = an.Object.DisplayName, Foreground = stroke, FontSize = 14,
+                RenderTransform = new ScaleTransform(1 / _scale, 1 / _scale),
+            };
+            Canvas.SetLeft(label, an.X + Math.Min(w, h) / 2 * 0.7 + 4 / _scale);
+            Canvas.SetTop(label, an.Y - Math.Min(w, h) / 2 * 0.7 - 18 / _scale);
+            Overlay.Children.Add(label);
         }
     }
 

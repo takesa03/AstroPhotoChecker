@@ -79,7 +79,7 @@ dotnet test AstroPhotoChecker.slnx
 dotnet publish AstroPhotoChecker.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -p:DebugSymbols=false -o publish
 ```
 
-設定は exe と同じ場所の `settings/` に保存されます。プレートソルブとアノテーションには ASTAP（既定は `C:\Program Filesstap\`）が必要です。
+設定は exe と同じ場所の `settings/` に保存されます。プレートソルブとアノテーションには ASTAP（既定は `C:\Program Files\astap\`）が必要です。
 
 ## 観測地・撮影データの扱い
 

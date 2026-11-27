@@ -76,6 +76,16 @@ public sealed record CheckThresholds
     /// 撮影の中断・再開では、導入し直し・ピント合わせ・空の状態の変化で条件が変わるため（参考データ M27 で確認）。
     /// </summary>
     public double ResetGapMinutes { get; init; } = 20;
+
+    // ── 線状の写り込み（P4）──
+    /// <summary>
+    /// 種類ごとの判定レベル。飛行機は明るく太い線が多くスタックの外れ値除去でも残りやすいので警告、
+    /// 人工衛星は外れ値除去で消えることが多いので注意、流星は残したい人もいるので注意（除外は勧めない）。
+    /// </summary>
+    public CheckLevel AirplaneLevel { get; init; } = CheckLevel.Warning;
+    public CheckLevel SatelliteLevel { get; init; } = CheckLevel.Caution;
+    public CheckLevel MeteorLevel { get; init; } = CheckLevel.Caution;
+    public CheckLevel UnknownLineLevel { get; init; } = CheckLevel.Caution;
 }
 
 /// <summary>判定結果。比はすべて「このフレーム / 基準」。</summary>
@@ -213,6 +223,7 @@ public sealed class FrameEvaluator
                     refLevel = CheckLevel.Caution;
                     refReasons.Add($"基準フレームの星が流れている（伸び {a.Elongation:F2}、向き {a.MeanAngleDeg:F0}°）。基準を選び直すことを推奨");
                 }
+                foreach (var (lv0, why0) in LineReasons(a)) { if (lv0 > refLevel) refLevel = lv0; refReasons.Add(why0); }
                 return new EvaluationResult
                 {
                     Level = refLevel, Reasons = refReasons, FilterGroup = key, IsReference = true,
@@ -239,6 +250,7 @@ public sealed class FrameEvaluator
                 lv = CheckLevel.Caution;
                 why.Add($"基準フレームの星が流れている（伸び {a.Elongation:F2}、向き {a.MeanAngleDeg:F0}°）。基準を選び直すことを推奨");
             }
+            foreach (var (lv1, why1) in LineReasons(a)) { if (lv1 > lv) lv = lv1; why.Add(why1); }
             return new EvaluationResult
             {
                 Level = lv, Reasons = why, FilterGroup = key, IsReference = true,
@@ -331,6 +343,9 @@ public sealed class FrameEvaluator
             if (pos.MeridianFlipped) reasons.Add("子午線反転後");
         }
 
+        // ── 線状の写り込み ──
+        foreach (var (lv, why) in LineReasons(a)) Raise(lv, why);
+
         // ── 撮影条件の不一致 ──
         foreach (var (lv, why) in CaptureMismatches(a, refA)) Raise(lv, why);
 
@@ -348,6 +363,27 @@ public sealed class FrameEvaluator
             Level = level, Reasons = reasons, FilterGroup = key, IsReference = false, ReferenceFile = refA.FilePath,
             RatioToReference = toRef, RatioToRecent = toRecent, Position = pos,
         };
+    }
+
+    /// <summary>線状の写り込み（人工衛星・飛行機・流星）の判定。種類ごとにまとめる。</summary>
+    private IEnumerable<(CheckLevel, string)> LineReasons(FrameAnalysis a)
+    {
+        var t = Thresholds;
+        foreach (var grp in a.Lines.GroupBy(l => l.Kind))
+        {
+            var lv = grp.Key switch
+            {
+                LineKind.Airplane => t.AirplaneLevel,
+                LineKind.Satellite => t.SatelliteLevel,
+                LineKind.Meteor => t.MeteorLevel,
+                _ => t.UnknownLineLevel,
+            };
+            var first = grp.OrderByDescending(l => l.LengthPx).First();
+            string count = grp.Count() > 1 ? $" {grp.Count()} 本" : "";
+            yield return (lv, grp.Key == LineKind.Meteor
+                ? $"流星の可能性{count}（長さ {first.LengthPx:F0} px）"
+                : $"{first.KindText}が写っている{count}（長さ {first.LengthPx:F0} px）");
+        }
     }
 
     /// <summary>グループの基準と、位置の基準（全グループ共通）に対して星を対応づける。</summary>

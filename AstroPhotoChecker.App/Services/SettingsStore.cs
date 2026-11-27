@@ -63,6 +63,8 @@ public class AppSettings
     public int EnlargeMonitorIndex { get; set; } = -1;
     /// <summary>拡大ウィンドウで検出した星の印を表示する。</summary>
     public bool EnlargeShowStars { get; set; } = false;
+    /// <summary>拡大ウィンドウで検出した線（人工衛星・飛行機・流星）を表示する。</summary>
+    public bool EnlargeShowLines { get; set; } = true;
     /// <summary>拡大ウィンドウでファイル名・時刻・判定を表示する。</summary>
     public bool EnlargeShowInfo { get; set; } = true;
 

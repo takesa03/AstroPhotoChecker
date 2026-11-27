@@ -52,6 +52,8 @@ public sealed record FrameAnalysis
     public required IReadOnlyList<StarMeasurement> Stars { get; init; }
     /// <summary>二重像（ガイドの跳び）の検出結果。</summary>
     public DoubleImageResult DoubleImage { get; init; } = DoubleImageResult.None;
+    /// <summary>線状の写り込み（人工衛星・飛行機・流星）。</summary>
+    public IReadOnlyList<LineFeature> Lines { get; init; } = [];
     public required long ElapsedMs { get; init; }
 }
 
@@ -123,6 +125,7 @@ public sealed class FrameAnalyzer
             MedianSnr = Med(s => s.Snr),
             Stars = stars,
             DoubleImage = DoubleImageDetector.Detect(det.Residual, w, h, stars, bin),
+            Lines = LineDetector.Detect(det.Residual, w, h, bg.NoiseSigma, stars, bin),
             ElapsedMs = sw.ElapsedMilliseconds,
         };
     }

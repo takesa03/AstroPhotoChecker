@@ -297,6 +297,8 @@ int Check()
             Console.WriteLine($"           位置: ずれ ({pos.DxPx:+0.0;-0.0}, {pos.DyPx:+0.0;-0.0}) px  回転 {pos.RotationDeg:+0.00;-0.00}°{(pos.MeridianFlipped ? "（反転後）" : "")}  重なり {pos.Overlap:P0}  対応 {pos.MatchedStars}  透明度 {pos.MatchedFluxRatio:F2}  ドリフト {Fmt(double.IsNaN(pos.DriftRatePxPerMin) ? null : pos.DriftRatePxPerMin, "F2")} px/分  移動 {Fmt(double.IsNaN(pos.StepPx) ? null : pos.StepPx, "F1")} px");
         else if (r.Position is { Matched: false })
             Console.WriteLine("           位置: 星の対応づけに失敗");
+        foreach (var l in a.Lines)
+            Console.WriteLine($"           線: {l.KindText}  長さ {l.LengthPx:F0} px  幅 {l.WidthPx:F0} px  向き {l.AngleDeg:F0}°  明るさ {l.Snr:F1}σ  ばらつき {l.Variation:F2}  点滅 {l.BlinkStrength:F2}{(l.CrossesFrame ? "  画面を横切る" : "")}{(l.HasParallel ? "  平行な線あり" : "")}");
         var d = a.DoubleImage;
         if (d.StarsUsed > 0)
             Console.WriteLine($"           二重像: {(d.Detected ? "あり" : "なし")}  間隔 {d.SeparationPx:F1} px  向き {d.AngleDeg:F0}°  明るさの比 {d.SecondaryRatio:F2}  谷 {d.DipDepth:F2}");

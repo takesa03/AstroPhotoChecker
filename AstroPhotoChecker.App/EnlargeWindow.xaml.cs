@@ -28,11 +28,13 @@ public partial class EnlargeWindow : Window
         _settings = settings;
         InitializeComponent();
         StarsCheck.IsChecked = settings.EnlargeShowStars;
+        LinesCheck.IsChecked = settings.EnlargeShowLines;
         InfoCheck.IsChecked = settings.EnlargeShowInfo;
         SourceInitialized += (_, _) => PlaceOnMonitor();
         Closed += (_, _) =>
         {
             _settings.EnlargeShowStars = StarsCheck.IsChecked == true;
+            _settings.EnlargeShowLines = LinesCheck.IsChecked == true;
             _settings.EnlargeShowInfo = InfoCheck.IsChecked == true;
             SettingsStore.SaveApp(_settings);
         };
@@ -92,11 +94,13 @@ public partial class EnlargeWindow : Window
         InfoLine.Text = $"FWHM {fwhm}  星 {a.StarCount}  伸び {a.Elongation:F2}  {reasons}";
     }
 
-    /// <summary>計測した星の印（FWHM の大きさの円、伸びの向きの線）。</summary>
+    /// <summary>計測した星の印（FWHM の大きさの円、伸びの向きの線）と、検出した線。</summary>
     private void DrawOverlay()
     {
         Overlay.Children.Clear();
-        if (StarsCheck.IsChecked != true || _frame?.Analysis is not { } a) return;
+        if (_frame?.Analysis is not { } a) return;
+        if (LinesCheck.IsChecked == true) DrawLines(a);
+        if (StarsCheck.IsChecked != true) return;
         var brush = new SolidColorBrush(Color.FromArgb(200, 80, 220, 120));
         brush.Freeze();
         double thickness = Math.Max(0.5, 1.5 / _scale);
@@ -118,6 +122,37 @@ public partial class EnlargeWindow : Window
                     Stroke = Brushes.Orange, StrokeThickness = thickness,
                 });
             }
+        }
+    }
+
+    /// <summary>検出した線を、種類ごとの色の半透明の帯と名前で重ねる。</summary>
+    private void DrawLines(AstroPhotoChecker.Core.Analysis.FrameAnalysis a)
+    {
+        foreach (var l in a.Lines)
+        {
+            var color = l.Kind switch
+            {
+                AstroPhotoChecker.Core.Analysis.LineKind.Airplane => Color.FromArgb(140, 255, 80, 80),
+                AstroPhotoChecker.Core.Analysis.LineKind.Satellite => Color.FromArgb(140, 255, 200, 60),
+                AstroPhotoChecker.Core.Analysis.LineKind.Meteor => Color.FromArgb(140, 120, 200, 255),
+                _ => Color.FromArgb(140, 220, 220, 220),
+            };
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            Overlay.Children.Add(new Line
+            {
+                X1 = l.X0 + 0.5, Y1 = l.Y0 + 0.5, X2 = l.X1 + 0.5, Y2 = l.Y1 + 0.5,
+                Stroke = brush, StrokeThickness = Math.Max(6, l.WidthPx / a.BinFactor * 3), StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                Tag = "line",
+            });
+            var label = new TextBlock
+            {
+                Text = l.KindText, Foreground = new SolidColorBrush(Color.FromRgb(color.R, color.G, color.B)), FontSize = 14,
+                RenderTransform = new ScaleTransform(1 / _scale, 1 / _scale),
+            };
+            Canvas.SetLeft(label, (l.X0 + l.X1) / 2 + 8 / _scale);
+            Canvas.SetTop(label, (l.Y0 + l.Y1) / 2 + 8 / _scale);
+            Overlay.Children.Add(label);
         }
     }
 
@@ -155,7 +190,8 @@ public partial class EnlargeWindow : Window
         if (Overlay.Children.Count > 0)
         {
             double t = Math.Max(0.5, 1.5 / _scale);
-            foreach (var c in Overlay.Children.OfType<Shape>()) c.StrokeThickness = t;
+            foreach (var c in Overlay.Children.OfType<Shape>().Where(c => !"line".Equals(c.Tag))) c.StrokeThickness = t;
+            foreach (var tb in Overlay.Children.OfType<TextBlock>()) tb.RenderTransform = new ScaleTransform(1 / _scale, 1 / _scale);
         }
     }
 

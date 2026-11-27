@@ -54,6 +54,14 @@ public sealed class SettingsWindow : Window
         Number("センサー温度の許容差（℃）", () => t.SensorTempToleranceC, v => t = t with { SensorTempToleranceC = v });
         _apply.Add(() => { _edit.Thresholds = t; return null; });
 
+        Section("線状の写り込み（判定のレベル）");
+        string[] levels = ["正常（記録だけ）", "注意", "警告（除外を勧める）"];
+        Choice("飛行機", levels, () => (int)t.AirplaneLevel, i => t = t with { AirplaneLevel = (CheckLevel)i });
+        Choice("人工衛星", levels, () => (int)t.SatelliteLevel, i => t = t with { SatelliteLevel = (CheckLevel)i });
+        Choice("流星", levels, () => (int)t.MeteorLevel, i => t = t with { MeteorLevel = (CheckLevel)i });
+        Choice("種類の分からない線", levels, () => (int)t.UnknownLineLevel, i => t = t with { UnknownLineLevel = (CheckLevel)i });
+        _apply.Add(() => { _edit.Thresholds = t; return null; });   // 上の選択を反映した閾値を入れ直す
+
         Section("監視");
         Check("サブフォルダも監視する", () => _edit.Recursive, v => _edit.Recursive = v);
         Check("監視開始時に既存のフレームも判定する", () => _edit.ProcessExistingFiles, v => _edit.ProcessExistingFiles = v);

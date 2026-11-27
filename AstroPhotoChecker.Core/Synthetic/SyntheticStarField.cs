@@ -46,6 +46,23 @@ public sealed record SyntheticOptions
 
     /// <summary>人工衛星などの線（端から端まで）。null なら無し。</summary>
     public (double X0, double Y0, double X1, double Y1, double Brightness, double WidthPx)? Line { get; init; }
+
+    /// <summary>線状の写り込み（人工衛星・飛行機・流星）。<see cref="Line"/> より細かく指定できる。</summary>
+    public IReadOnlyList<SyntheticLine> Lines { get; init; } = [];
+}
+
+/// <summary>
+/// 合成する線。端から端まで、ガウス型の断面で描く。
+/// <see cref="BlinkPeriodPx"/> が正なら、その間隔で明るさが点滅する（飛行機の衝突防止灯）。
+/// <see cref="MeteorProfile"/> なら、途中で明るくなって消える（流星）。
+/// </summary>
+public sealed record SyntheticLine(double X0, double Y0, double X1, double Y1, double Brightness, double WidthPx)
+{
+    public double BlinkPeriodPx { get; init; }
+    /// <summary>点滅で明るい部分の割合（0〜1）と、暗い部分の明るさ（Brightness に対する比）。</summary>
+    public double BlinkDuty { get; init; } = 0.3;
+    public double BlinkLow { get; init; } = 0.15;
+    public bool MeteorProfile { get; init; }
 }
 
 /// <summary>合成した星の正解（画像上の位置と総フラックス）。</summary>
@@ -131,7 +148,9 @@ public static class SyntheticStarField
             }
         }
 
-        if (o.Line is { } line)
+        var lines = o.Lines.ToList();
+        if (o.Line is { } l0) lines.Add(new SyntheticLine(l0.X0, l0.Y0, l0.X1, l0.Y1, l0.Brightness, l0.WidthPx));
+        foreach (var line in lines)
         {
             double lx = line.X1 - line.X0, ly = line.Y1 - line.Y0;
             double len = Math.Sqrt(lx * lx + ly * ly);
@@ -144,7 +163,14 @@ public static class SyntheticStarField
                 double px = line.X0 + t * lx - x, py = line.Y0 + t * ly - y;
                 double d2 = px * px + py * py;
                 if (d2 > 25 * sigma * sigma) continue;
-                img[y * w + x] += line.Brightness * Math.Exp(-d2 / (2 * sigma * sigma));
+                double b = line.Brightness;
+                if (line.BlinkPeriodPx > 0)
+                {
+                    double phase = (t * len / line.BlinkPeriodPx) % 1.0;
+                    b *= phase < line.BlinkDuty ? 1.0 : line.BlinkLow;
+                }
+                if (line.MeteorProfile) b *= Math.Pow(Math.Sin(Math.PI * t), 2);
+                img[y * w + x] += b * Math.Exp(-d2 / (2 * sigma * sigma));
             }
         }
 

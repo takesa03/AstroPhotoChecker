@@ -50,6 +50,11 @@ public sealed class ImageData
     /// <summary>カラーカメラの生データ（デベイヤー前）なら配列の種類。</summary>
     public BayerPattern Bayer { get; }
 
+    /// <summary>
+    /// 1 画素がセンサーの何画素分か（RAW を半分の大きさで読んだら 2）。ベイヤーの生データは 1（解析でスーパーピクセルにする）。
+    /// </summary>
+    public int PixelBinning { get; init; } = 1;
+
     public bool IsBayer => Bayer != BayerPattern.None;
     public bool IsColor => Channels == 3;
 

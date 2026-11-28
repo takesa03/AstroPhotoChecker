@@ -92,7 +92,7 @@ public sealed class FrameMover
 {
     public const string RejectFolderName = "_rejected";
     public const string ActionsFileName = "AstroPhotoChecker.actions.jsonl";
-    public static readonly string[] DefaultSidecarExtensions = [".wcs", ".ini", ".xmp", ".CameraSettings.txt"];
+    public static readonly string[] DefaultSidecarExtensions = [".wcs", ".ini", ".xmp", ".CameraSettings.txt", ".metadata.json"];
 
     private readonly object _gate = new();
 

@@ -1,0 +1,67 @@
+using AstroPhotoChecker.Astrometry;
+using AstroPhotoChecker.Core.Analysis;
+using AstroPhotoChecker.Core.Capture;
+using AstroPhotoChecker.Core.Imaging;
+
+namespace AstroPhotoChecker.Tests;
+
+/// <summary>P8：RAW・StellaShot の撮影情報。</summary>
+public class RawTests
+{
+    [Fact]
+    public void StellaShot_Sidecar_IsRead()
+    {
+        using var d = new TempDir();
+        var img = d.File("a.arw");
+        File.WriteAllBytes(img, []);
+        File.WriteAllText(d.File("a.metadata.json"), """
+        {"context":{"frame":"Light","created_at":"2023-09-13T21:16:45+0900","exposure":{"value":30},"iso":8000},
+         "center":{"RA":10.68,"Dec":41.27,"object_id":"M31"},
+         "equipment":{"focal_length":448,"image_sensor":{"width":35.6,"height":23.8},"model":"ILCE-7S"}}
+        """);
+        var h = StellaShotMetadata.Read(img, 4240);
+        Assert.NotNull(h);
+        var c = new CaptureInfoReader().Read(img, h!);
+        Assert.Equal(30, c.ExposureSec);
+        Assert.Equal(new DateTime(2023, 9, 13, 12, 16, 45, DateTimeKind.Utc), c.ObservationTimeUtc);
+        Assert.Equal(448, c.FocalLengthMm);
+        Assert.Equal(23.8, c.SensorHeightMm);
+        Assert.Equal(2 * Math.Atan(23.8 / 2 / 448) * 180 / Math.PI, c.FieldHeightDeg!.Value, 6);
+    }
+
+    [Fact]
+    public void ParseCreated_AcceptsOffsetWithoutColon()
+        => Assert.Equal(TimeSpan.FromHours(9), StellaShotMetadata.ParseCreated("2023-09-13T21:16:45+0900")!.Value.Offset);
+
+    [Fact]
+    public void RawExtensions_AreRecognized()
+    {
+        Assert.True(RawLoader.IsRaw(@"x\a.CR2"));
+        Assert.True(RawLoader.IsRaw("a.raf"));
+        Assert.False(RawLoader.IsRaw("a.fits"));
+    }
+
+    [Fact]
+    public void ScaleToSensor_KeepsSkyPositions()
+    {
+        var w = new Wcs { CrPix1 = 500.5, CrPix2 = 300.5, CrVal1 = 80, CrVal2 = 20, Cd11 = -0.001, Cd12 = 0, Cd21 = 0, Cd22 = 0.001, Width = 1000, Height = 600 };
+        var s = AstapSolver.ScaleToSensor(w, 2);
+        Assert.Equal(w.PixelScaleArcsec / 2, s.PixelScaleArcsec, 9);
+        // 縮小画像の画素 (100, 50) の中心 = センサーの (199.5, 99.5)
+        var a = w.PixelToSky(100, 50);
+        var b = s.PixelToSky(199.5, 99.5);
+        Assert.Equal(a.Ra, b.Ra, 9);
+        Assert.Equal(a.Dec, b.Dec, 9);
+    }
+
+    [Fact]
+    public void LineDetector_IgnoresBrightEdgeRow()
+    {
+        int w = 400, h = 300;
+        var rng = new Random(1);
+        var res = new float[w * h];
+        for (int i = 0; i < res.Length; i++) res[i] = (float)(rng.NextDouble() - 0.5) * 2;
+        for (int x = 0; x < w; x++) { res[(h - 1) * w + x] = 50; res[(h - 2) * w + x] = 50; }
+        Assert.Empty(LineDetector.Detect(res, w, h, 0.6, [], 1));
+    }
+}

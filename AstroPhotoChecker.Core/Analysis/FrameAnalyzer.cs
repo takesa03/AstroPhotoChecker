@@ -79,7 +79,7 @@ public sealed class FrameAnalyzer
         var sw = Stopwatch.StartNew();
         var capture = _captureReader.Read(loaded);
         var img = loaded.Image;
-        int bin = img.IsBayer ? 2 : 1;
+        int bin = img.IsBayer ? 2 : img.PixelBinning;
         var lum = Debayer.Luminance(img, out int w, out int h);
 
         var bg = BackgroundModel.Estimate(lum, w, h);

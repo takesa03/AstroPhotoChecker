@@ -10,6 +10,8 @@ public enum ImageFormat
     Tiff,
     Png,
     Jpeg,
+    /// <summary>一眼レフ・ミラーレスの RAW（LibRaw）。</summary>
+    Raw,
 }
 
 /// <summary>読み込んだ画像とヘッダー。</summary>
@@ -20,7 +22,7 @@ public sealed record LoadedImage(string Path, ImageFormat Format, ImageData Imag
 /// </summary>
 public static class ImageLoader
 {
-    public static readonly string[] DefaultExtensions = [".fits", ".fit", ".fts", ".xisf", ".tif", ".tiff", ".png", ".jpg", ".jpeg"];
+    public static readonly string[] DefaultExtensions = [".fits", ".fit", ".fts", ".xisf", ".tif", ".tiff", ".png", ".jpg", ".jpeg", .. RawLoader.Extensions];
 
     public static ImageFormat DetectFormat(string path)
     {
@@ -32,6 +34,7 @@ public static class ImageLoader
             ".tif" or ".tiff" => ImageFormat.Tiff,
             ".png" => ImageFormat.Png,
             ".jpg" or ".jpeg" => ImageFormat.Jpeg,
+            _ when RawLoader.IsRaw(path) => ImageFormat.Raw,
             _ => ImageFormat.Unknown,
         };
     }
@@ -58,6 +61,11 @@ public static class ImageLoader
                 var (img, h) = XisfReader.Read(bytes, path);
                 return new LoadedImage(path, fmt, img, h);
             }
+            case ImageFormat.Raw:
+            {
+                var (img, h) = RawLoader.Read(bytes, path);
+                return new LoadedImage(path, fmt, img, h);
+            }
             case ImageFormat.Tiff or ImageFormat.Png or ImageFormat.Jpeg:
                 return new LoadedImage(path, fmt, DecodeRaster(bytes, path), new FitsHeader());
             default:
@@ -70,6 +78,7 @@ public static class ImageLoader
     {
         ImageFormat.Fits => FitsReader.ReadHeader(path),
         ImageFormat.Xisf => XisfReader.ReadHeader(path),
+        ImageFormat.Raw => RawLoader.ReadHeader(path),
         _ => new FitsHeader(),
     };
 
@@ -85,6 +94,7 @@ public static class ImageLoader
             {
                 ImageFormat.Fits => FitsReader.IsComplete(path),
                 ImageFormat.Xisf => XisfReader.IsComplete(path),
+                ImageFormat.Raw => RawLoader.IsComplete(path),
                 ImageFormat.Unknown => false,
                 _ => TryDecode(path),
             };

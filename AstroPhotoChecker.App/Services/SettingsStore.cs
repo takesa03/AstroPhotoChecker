@@ -33,7 +33,7 @@ public class AppSettings
     /// <summary>監視する撮影フォルダ（N.I.N.A の PC の共有フォルダなど）。</summary>
     public string WatchFolder { get; set; } = "";
     /// <summary>判定する拡張子（; 区切り）。</summary>
-    public string Extensions { get; set; } = ".fits;.fit;.fts;.xisf;.tif;.tiff";
+    public string Extensions { get; set; } = ".fits;.fit;.fts;.xisf;.tif;.tiff;.cr2;.cr3;.nef;.arw;.raf;.orf;.rw2;.dng";
     /// <summary>サブフォルダも監視する（N.I.N.A で対象・フィルターごとにフォルダを分けている場合）。</summary>
     public bool Recursive { get; set; } = true;
     /// <summary>監視開始時にフォルダ内の既存のフレームも判定する（途中から監視を始めたとき用）。</summary>
@@ -56,7 +56,7 @@ public class AppSettings
     /// <summary>除外フォルダを理由別のサブフォルダに分ける（_rejected/guiding など）。</summary>
     public bool RejectByCategory { get; set; } = true;
     /// <summary>一緒に移す付随ファイルの拡張子（; 区切り）。</summary>
-    public string SidecarExtensions { get; set; } = ".wcs;.ini;.xmp;.CameraSettings.txt";
+    public string SidecarExtensions { get; set; } = ".wcs;.ini;.xmp;.CameraSettings.txt;.metadata.json";
     /// <summary>相対的にスコアが低いフレームを除外の候補にする（中央値 − k × MAD 未満）。</summary>
     public bool RejectRelativeLowScore { get; set; } = true;
     public double RejectLowScoreK { get; set; } = 3.0;

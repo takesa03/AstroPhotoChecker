@@ -320,7 +320,7 @@ int Check()
         else if (r.Position is { Matched: false })
             Console.WriteLine("           位置: 星の対応づけに失敗");
         foreach (var l in a.Lines)
-            Console.WriteLine($"           線: {l.KindText}  長さ {l.LengthPx:F0} px  幅 {l.WidthPx:F0} px  向き {l.AngleDeg:F0}°  明るさ {l.Snr:F1}σ  ばらつき {l.Variation:F2}  点滅 {l.BlinkStrength:F2}{(l.CrossesFrame ? "  画面を横切る" : "")}{(l.HasParallel ? "  平行な線あり" : "")}");
+            Console.WriteLine($"           線: {l.KindText}  長さ {l.LengthPx:F0} px  幅 {l.WidthPx:F0} px  向き {l.AngleDeg:F0}°  明るさ {l.Snr:F1}σ  ばらつき {l.Variation:F2}  点滅 {l.BlinkStrength:F2}  ({l.X0:F0},{l.Y0:F0})-({l.X1:F0},{l.Y1:F0}){(l.CrossesFrame ? "  画面を横切る" : "")}{(l.HasParallel ? "  平行な線あり" : "")}");
         var d = a.DoubleImage;
         if (d.StarsUsed > 0)
             Console.WriteLine($"           二重像: {(d.Detected ? "あり" : "なし")}  間隔 {d.SeparationPx:F1} px  向き {d.AngleDeg:F0}°  明るさの比 {d.SecondaryRatio:F2}  谷 {d.DipDepth:F2}");
@@ -409,10 +409,12 @@ int Solve()
         : [p]).ToList();
     foreach (var f in files)
     {
-        var c = reader.ReadFromFile(f);
+        // RAW は画像の大きさが分からないと画素サイズが求まらないので、画像も読む
+        var c = RawLoader.IsRaw(f) ? reader.Read(ImageLoader.Load(f)) : reader.ReadFromFile(f);
         var r = solver.SolveAsync(f, c).GetAwaiter().GetResult();
         Console.WriteLine($"== {Path.GetFileName(f)}（{r.ElapsedMs} ms）");
         if (!r.Success) { Console.WriteLine($"  失敗: {r.Message}"); continue; }
+        if (r.Message.StartsWith("画角を自動")) Console.WriteLine($"  注意      {r.Message}");
         Console.WriteLine($"  中心      RA {Sky.FormatRa(r.CenterRaDeg!.Value)}  Dec {Sky.FormatDec(r.CenterDecDeg!.Value)}");
         Console.WriteLine($"  画素      {r.PixelScaleArcsec:F4}\"/px（公称 {Fmt(c.NominalPixelScaleArcsec, "F4")}\"/px）");
         Console.WriteLine($"  回転      {r.RotationDeg:F2}°{(r.Flipped == true ? "（鏡像）" : "")}");

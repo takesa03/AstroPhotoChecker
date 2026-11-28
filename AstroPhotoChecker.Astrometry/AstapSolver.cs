@@ -74,7 +74,24 @@ public sealed class AstapSolver : IPlateSolver
 
     public bool IsAvailable => File.Exists(ExePath);
 
+    /// <summary>画角のヒントを渡さず ASTAP に推定させる（ヒントが間違っていて解けなかったときのやり直し用）。</summary>
+    internal bool ForceAutoFov { get; init; }
+
     public async Task<SolveResult> SolveAsync(string imagePath, CaptureInfo? hint, CancellationToken token = default)
+    {
+        var r = await SolveOnceAsync(imagePath, hint, token);
+        // 画角のヒント（焦点距離）が間違っていると解けない（一眼レフの EXIF の焦点距離は望遠鏡では当てにならない）。
+        // 解けなかったら、画角を ASTAP に推定させてもう一度試す
+        if (!r.Success && !ForceAutoFov && hint?.FieldHeightDeg != null && IsAvailable && File.Exists(imagePath))
+        {
+            var retry = await new AstapSolver { ExePath = ExePath, DatabasePath = DatabasePath, SearchRadiusDeg = SearchRadiusDeg, Timeout = Timeout, ForceAutoFov = true }
+                .SolveOnceAsync(imagePath, hint, token);
+            if (retry.Success) return retry with { Message = "画角を自動にして解けた（焦点距離の情報が実際と違う可能性）", ElapsedMs = r.ElapsedMs + retry.ElapsedMs };
+        }
+        return r;
+    }
+
+    private async Task<SolveResult> SolveOnceAsync(string imagePath, CaptureInfo? hint, CancellationToken token)
     {
         if (!IsAvailable) return SolveResult.Fail($"ASTAP が見つかりません: {ExePath}");
         imagePath = Path.GetFullPath(imagePath);   // ASTAP は一時フォルダで動かすので、相対パスは使えない
@@ -95,7 +112,19 @@ public sealed class AstapSolver : IPlateSolver
                 RedirectStandardError = true,
                 WorkingDirectory = tmp,
             };
-            foreach (var a in Arguments(imagePath, outBase, hint)) psi.ArgumentList.Add(a);
+            // ASTAP のコマンド版は RAW を読めないので、一時フォルダに輝度の FITS（半分の大きさ）を書いて解き、
+            // 解をセンサーの画素の座標に直す（写真のフォルダには何も書かない）
+            string solveFile = imagePath;
+            int rawBinning = 1;
+            if (RawLoader.IsRaw(imagePath))
+            {
+                var raw = ImageLoader.Load(imagePath).Image;
+                var lum = AstroPhotoChecker.Core.Imaging.Debayer.Luminance(raw, out int lw, out int lh);
+                solveFile = Path.Combine(tmp, "raw.fits");
+                AstroPhotoChecker.Core.Synthetic.FitsWriter.Write16(solveFile, new ImageData(lw, lh, [lum], raw.WhiteLevel));
+                rawBinning = raw.PixelBinning;
+            }
+            foreach (var a in Arguments(solveFile, outBase, hint)) psi.ArgumentList.Add(a);
 
             using var p = Process.Start(psi) ?? throw new InvalidOperationException("ASTAP を起動できません");
             try { p.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (InvalidOperationException) { }
@@ -119,7 +148,7 @@ public sealed class AstapSolver : IPlateSolver
             if (iniHeader.GetBool("PLTSOLVD") != true)
                 return SolveResult.Fail("解けませんでした: " + (iniHeader.GetString("ERROR") ?? iniHeader.GetString("WARNING") ?? LastLine(log)), sw.ElapsedMilliseconds);
 
-            var layout = ImageLoader.DetectFormat(imagePath) == ImageFormat.Fits ? FitsReader.ReadLayout(imagePath) : null;
+            var layout = ImageLoader.DetectFormat(solveFile) == ImageFormat.Fits ? FitsReader.ReadLayout(solveFile) : null;
             var header = File.Exists(wcsFile) ? Wcs.ReadHeaderFile(wcsFile) : iniHeader;
             var wcs = Wcs.FromHeader(header, layout?.Width ?? 0, layout?.Height ?? 0);
             if (wcs == null) return SolveResult.Fail("ASTAP の結果に座標がありません", sw.ElapsedMilliseconds);
@@ -132,6 +161,7 @@ public sealed class AstapSolver : IPlateSolver
                     Width = wcs.Width, Height = wcs.Height, SipA = wcs.SipA, SipB = wcs.SipB,
                     BottomUp = string.Equals(layout.Header.GetString("ROWORDER")?.Trim(), "BOTTOM-UP", StringComparison.OrdinalIgnoreCase),
                 };
+            if (rawBinning > 1) wcs = ScaleToSensor(wcs, rawBinning);
             return new SolveResult { Success = true, Wcs = wcs, ElapsedMs = sw.ElapsedMilliseconds, Message = LastLine(log) };
         }
         finally
@@ -140,6 +170,21 @@ public sealed class AstapSolver : IPlateSolver
             try { Directory.Delete(tmp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>
+    /// 縮小した画像（1 画素 = センサーの b 画素）の解を、センサーの画素の座標の解に直す。
+    /// 縮小した画像の画素 x' の中心は、センサーの画素で (x' − 0.5)·b + 0.5（1 始まり）。
+    /// </summary>
+    internal static Wcs ScaleToSensor(Wcs w, int b) => new()
+    {
+        CrPix1 = (w.CrPix1 - 0.5) * b + 0.5,
+        CrPix2 = (w.CrPix2 - 0.5) * b + 0.5,
+        CrVal1 = w.CrVal1, CrVal2 = w.CrVal2,
+        Cd11 = w.Cd11 / b, Cd12 = w.Cd12 / b, Cd21 = w.Cd21 / b, Cd22 = w.Cd22 / b,
+        Width = w.Width * b, Height = w.Height * b, BottomUp = w.BottomUp,
+        // SIP の補正は縮小した座標での係数なので、使っていないとき（既定）だけ正しい
+        SipA = w.SipA, SipB = w.SipB,
+    };
 
     internal IEnumerable<string> Arguments(string imagePath, string outBase, CaptureInfo? hint)
     {
@@ -150,10 +195,10 @@ public sealed class AstapSolver : IPlateSolver
         if (!string.IsNullOrEmpty(DatabasePath)) { yield return "-d"; yield return DatabasePath; }
 
         // 画角のヒント（高さ、度）：画素サイズ × 画素数 ÷ 焦点距離
-        if (hint?.EffectivePixelSizeUm is { } pix && hint.FocalLengthMm is > 0 && hint.Height is > 0)
+        if (!ForceAutoFov && hint?.FieldHeightDeg is { } fov)
         {
             yield return "-fov";
-            yield return Optics.FieldOfViewDeg(hint.Height.Value, pix, hint.FocalLengthMm.Value).ToString("0.###", inv);
+            yield return fov.ToString("0.###", inv);
         }
         else { yield return "-fov"; yield return "0"; }
 
@@ -169,7 +214,7 @@ public sealed class AstapSolver : IPlateSolver
         else { yield return "-r"; yield return "180"; }
 
         // カラーカメラの生データ（ベイヤー）
-        if (!string.IsNullOrEmpty(hint?.BayerPattern) && hint.BinX == 1) yield return "-check";
+        if (!string.IsNullOrEmpty(hint?.BayerPattern) && hint.BinX == 1 && !imagePath.EndsWith("raw.fits", StringComparison.OrdinalIgnoreCase)) yield return "-check";
     }
 
     private static string LastLine(string log)

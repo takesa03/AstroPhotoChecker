@@ -9,7 +9,7 @@
 
 | 機能 | 内容 |
 |---|---|
-| 読み込み | FITS（BITPIX 8/16/32/-32/-64、ROWORDER、BZERO/BSCALE）、XISF（非圧縮・zlib・zlib+バイトシャッフル）、TIFF/PNG/JPEG |
+| 読み込み | FITS（BITPIX 8/16/32/-32/-64、ROWORDER、BZERO/BSCALE）、XISF（非圧縮・zlib・zlib+バイトシャッフル）、TIFF/PNG/JPEG、一眼レフ・ミラーレスの RAW（CR2・CR3・NEF・ARW・RAF など、LibRaw。StellaShot の .metadata.json も読む） |
 | 元画像の保護 | 元ファイルは読み取り専用・共有モード ReadWrite\|Delete で1回だけ読む。書き込み処理は持たない |
 | 書き込み途中の判定 | FITS/XISF はヘッダーが示すデータの長さとファイルの長さを比べる |
 | 撮影情報 | 撮影ソフトごとの対応表（`header_map.json`）でヘッダーを読む。N.I.N.A 3.2 の項目に対応 |

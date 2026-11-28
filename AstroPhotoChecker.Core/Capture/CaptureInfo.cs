@@ -72,7 +72,21 @@ public sealed record CaptureInfo
     public int? Width { get; init; }
     public int? Height { get; init; }
 
-    public bool IsColorSensor => !string.IsNullOrEmpty(BayerPattern);
+    /// <summary>センサーの大きさ（mm）。StellaShot の情報などから。</summary>
+    public double? SensorWidthMm { get; init; }
+    public double? SensorHeightMm { get; init; }
+
+    /// <summary>画角（高さ、度）。画素サイズ × 画素数、またはセンサーの高さ ÷ 焦点距離から。</summary>
+    public double? FieldHeightDeg
+        => FocalLengthMm is not > 0 ? null
+           : EffectivePixelSizeUm is { } p && Height is > 0 ? Optics.FieldOfViewDeg(Height.Value, p, FocalLengthMm.Value)
+           : SensorHeightMm is > 0 ? 2 * Math.Atan(SensorHeightMm.Value / 2 / FocalLengthMm.Value) * 180 / Math.PI
+           : null;
+
+    /// <summary>カラーカメラか（ベイヤー配列の記載、または RAW などで COLORCAM = T）。</summary>
+    public bool ColorCamera { get; init; }
+
+    public bool IsColorSensor => !string.IsNullOrEmpty(BayerPattern) || ColorCamera;
 
     /// <summary>実効の画素サイズ（ビニング込み、µm）。</summary>
     public double? EffectivePixelSizeUm => PixelSizeXUm is { } p ? p * BinX : null;

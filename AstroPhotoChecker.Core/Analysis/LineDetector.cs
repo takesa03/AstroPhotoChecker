@@ -77,6 +77,8 @@ public static class LineDetector
         public double MinCoverage { get; init; } = 0.5;
         /// <summary>点滅とみなす自己相関の強さ。</summary>
         public double BlinkThreshold { get; init; } = 0.35;
+        /// <summary>この幅（解析画像の画素）の中で画面の端に沿った線は捨てる（RAW の端の明るい行・列。EOS 40D で確認）。</summary>
+        public int BorderPx { get; init; } = 4;
     }
 
     public static IReadOnlyList<LineFeature> Detect(float[] residual, int w, int h, double noise, IReadOnlyList<StarMeasurement> stars, int binFactor, Options? options = null)
@@ -134,6 +136,9 @@ public static class LineDetector
         var lines = new List<LineFeature>();
         foreach (var m in merged)
         {
+            // 画面の端に沿った線（RAW の端の明るい行・列）は捨てる
+            int bd = o.BorderPx;
+            if ((m.X0 < bd && m.X1 < bd) || (m.Y0 < bd && m.Y1 < bd) || (m.X0 > w - 1 - bd && m.X1 > w - 1 - bd) || (m.Y0 > h - 1 - bd && m.Y1 > h - 1 - bd)) continue;
             double len = Math.Sqrt((m.X1 - m.X0) * (m.X1 - m.X0) + (m.Y1 - m.Y0) * (m.Y1 - m.Y0));
             if (len < minLen) continue;
             var f = Measure(residual, w, h, noise, m, len, binFactor, o);

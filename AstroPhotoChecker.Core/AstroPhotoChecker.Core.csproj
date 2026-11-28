@@ -22,6 +22,8 @@
   <ItemGroup>
     <!-- 撮影ソフトごとのヘッダー項目の対応表（既定値）。設定フォルダの header_map.json で上書きできる -->
     <EmbeddedResource Include="Resources\header_map.json" LogicalName="AstroPhotoChecker.Core.header_map.json" />
+    <!-- 機種ごとのセンサーの大きさ・画素ピッチ -->
+    <EmbeddedResource Include="Resources\camera_sensors.json" LogicalName="AstroPhotoChecker.Core.camera_sensors.json" />
   </ItemGroup>
 
 </Project>

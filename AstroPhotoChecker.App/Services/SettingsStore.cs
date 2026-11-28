@@ -25,6 +25,7 @@ public static class AppPaths
 
     /// <summary>撮影ソフトのヘッダー対応表の上書き（任意）。</summary>
     public static string HeaderMapFile => Path.Combine(SettingsDirectory, "header_map.json");
+    public static string CameraSensorsFile => Path.Combine(SettingsDirectory, "camera_sensors.json");
 }
 
 /// <summary>アプリの設定（settings/app_settings.json）。観測地はここに入れない。</summary>

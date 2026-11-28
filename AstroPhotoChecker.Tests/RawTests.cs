@@ -64,4 +64,27 @@ public class RawTests
         for (int x = 0; x < w; x++) { res[(h - 1) * w + x] = 50; res[(h - 2) * w + x] = 50; }
         Assert.Empty(LineDetector.Detect(res, w, h, 0.6, [], 1));
     }
+
+    [Fact]
+    public void CameraSensors_BuiltIn_HasOwnedCameras()
+    {
+        foreach (var m in new[] { "Canon EOS 40D", "Canon EOS 7D", "Sony ILCE-7S", "Fujifilm X-T1" })
+        {
+            var s = CameraSensors.BuiltIn.Find(m);
+            Assert.NotNull(s);
+            Assert.True(s!.WidthMm > 0 && s.HeightMm > 0 && s.PitchUm > 0, m);
+        }
+    }
+
+    [Fact]
+    public void CameraSensors_OverrideFile_AddsModel()
+    {
+        using var d = new TempDir();
+        var f = d.File("camera_sensors.json");
+        File.WriteAllText(f, """{"cameras":[{"model":"Canon EOS 40D","widthMm":22.2,"heightMm":14.8,"pitchUm":5.8},{"model":"Nikon Z 6","widthMm":35.9,"heightMm":23.9,"pitchUm":5.9}]}""");
+        var t = CameraSensors.Load(f);
+        Assert.Equal(5.8, t.Find("canon eos 40d")!.PitchUm);
+        Assert.Equal(35.9, t.Find("Nikon Z 6")!.WidthMm);
+        Assert.NotNull(t.Find("Sony ILCE-7S"));
+    }
 }

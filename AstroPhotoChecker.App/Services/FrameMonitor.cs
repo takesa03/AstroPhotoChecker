@@ -59,6 +59,7 @@ public sealed class FrameMonitor : IDisposable
     {
         _settings = settings;
         var map = HeaderMap.LoadWithOverride(AppPaths.HeaderMapFile);
+        AstroPhotoChecker.Core.Imaging.RawLoader.Sensors = CameraSensors.Load(AppPaths.CameraSensorsFile);
         _analyzer = new FrameAnalyzer(captureReader: new CaptureInfoReader(map));
         _evaluator = new FrameEvaluator(settings.Thresholds);
         _extensions = new HashSet<string>(

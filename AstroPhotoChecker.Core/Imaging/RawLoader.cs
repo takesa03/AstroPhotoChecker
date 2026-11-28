@@ -19,23 +19,10 @@ public static class RawLoader
 {
     public static readonly string[] Extensions = [".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2", ".raf", ".orf", ".rw2", ".dng", ".pef", ".rwl", ".3fr", ".iiq"];
 
-    public static bool IsRaw(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
+    /// <summary>機種ごとのセンサー情報の表（設定フォルダのファイルで差し替えられる）。</summary>
+    public static CameraSensors Sensors { get; set; } = CameraSensors.BuiltIn;
 
-    /// <summary>
-    /// 機種ごとの画素サイズ（µm）。StellaShot の情報が無いときに画素スケールを求めるのに使う。
-    /// </summary>
-    private static readonly Dictionary<string, double> PixelSizeUm = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Canon EOS 40D"] = 5.7,
-        ["Canon EOS 50D"] = 4.7,
-        ["Canon EOS 7D"] = 4.3,
-        ["Canon EOS 6D"] = 6.55,
-        ["Canon EOS Kiss X5"] = 4.3,
-        ["Sony ILCE-7S"] = 8.4,
-        ["Sony ILCE-7SM2"] = 8.4,
-        ["Sony ZV-E10"] = 3.9,
-        ["Fujifilm X-T1"] = 4.8,
-    };
+    public static bool IsRaw(string path) => Extensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     public static (ImageData Image, FitsHeader Header) Read(byte[] bytes, string path)
     {
@@ -114,7 +101,16 @@ public static class RawLoader
         if (op.Shutter > 0) N("EXPTIME", Math.Round(op.Shutter, 4));
         // EXIF のレンズの焦点距離は使わない（望遠鏡に付けると電子接点が無く、レンズの情報が取れないため。
         // 焦点距離は StellaShot の情報か、プレートソルブの実効焦点距離を使う）
-        if (PixelSizeUm.TryGetValue(model, out var px)) N("XPIXSZ", px);
+        // 機種ごとに決まっているセンサーの大きさと画素ピッチ（camera_sensors.json）。
+        // 機種の値を優先する（StellaShot の画素サイズはセンサーの幅 ÷ 画素数の概算）
+        if (Sensors.Find(model) is { } sensor)
+        {
+            void Fix(string k, double v) { if (v > 0) h.Set(new HeaderCard(k, v.ToString("R", inv), null, false)); }
+            Fix("XPIXSZ", sensor.PitchUm);
+            Fix("YPIXSZ", sensor.PitchUm);
+            Fix("SENSORW", sensor.WidthMm);
+            Fix("SENSORH", sensor.HeightMm);
+        }
         // EXIF の時刻（LibRaw がカメラの現地時刻をこの PC のタイムゾーンで UTC の秒にしたもの）。
         // StellaShot の時刻があればそちらを使う。カメラの時計がずれていることがあるので（参考：α7S が 2013 年）、
         // ファイルの更新日時と 1 日以上離れていたら使わない（撮影時刻はファイルの更新日時になる）

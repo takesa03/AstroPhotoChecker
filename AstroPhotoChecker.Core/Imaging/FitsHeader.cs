@@ -26,6 +26,14 @@ public sealed class FitsHeader
         _index.TryAdd(card.Key, card);
     }
 
+    /// <summary>同じキーがあれば置き換える（無ければ追加）。</summary>
+    public void Set(HeaderCard card)
+    {
+        if (_index.TryGetValue(card.Key, out var old)) _cards.Remove(old);
+        _index.Remove(card.Key);
+        Add(card);
+    }
+
     public bool Contains(string key) => _index.ContainsKey(key);
 
     public string? GetString(string key)

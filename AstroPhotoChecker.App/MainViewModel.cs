@@ -350,6 +350,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>選択したフレームをエクスプローラーで表示する（ファイルには何もしない）。</summary>
+    [RelayCommand]
+    private void RevealSelected()
+    {
+        var item = SelectedHistory;
+        if (item == null || !File.Exists(item.Path)) return;
+        System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{item.Path}\"");
+    }
+
     private int _renderVersion;
 
     // ---- プレビューのストレッチの操作（表示だけ。元画像と判定には影響しない） ----

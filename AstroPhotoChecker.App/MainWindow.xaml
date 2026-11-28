@@ -217,6 +217,13 @@
                 </DockPanel>
                 <ListBox x:Name="HistoryList" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedHistory}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">
+                    <!-- 右クリック：その行が選ばれてからメニューが出る（ListBox は右ボタンでも選択する） -->
+                    <ListBox.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="この画像を基準にする" Command="{Binding UseSelectedAsReferenceCommand}"/>
+                            <MenuItem Header="エクスプローラーで表示" Command="{Binding RevealSelectedCommand}"/>
+                        </ContextMenu>
+                    </ListBox.ContextMenu>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type local:HistoryItem}">
                             <Grid ToolTip="{Binding ToolTip}">

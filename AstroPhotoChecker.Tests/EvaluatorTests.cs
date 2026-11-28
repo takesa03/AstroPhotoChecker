@@ -91,4 +91,24 @@ public class EvaluatorTests
         Assert.Equal(2, lines.Length);
         Assert.Contains("stars.fwhmPx", lines[0]);
     }
+
+    [Fact]
+    public void TrailedReference_ComparesFwhmByMinorAxis()
+    {
+        // 基準が流れている（伸び 1.4 以上）。次も同じだけ流れていて、星そのものが約 4 割太い
+        var ev = new FrameEvaluator();
+        var b = new SyntheticOptions { TrailLengthPx = 6, TrailAngleDeg = 30 };
+        var refA = Frame("t0.fits", b with { NoiseSeed = 11 });
+        var r0 = ev.Evaluate(refA);
+        Assert.True(r0.IsReference);
+        Assert.Contains(r0.Reasons, x => x.Contains("基準フレームの星が流れている"));
+
+        var fat = Frame("t1.fits", b with { NoiseSeed = 12, FwhmPx = 5.0 }, minute: 3);
+        var r1 = ev.Evaluate(fat);
+        double gmRatio = fat.FwhmPx / refA.FwhmPx, minorRatio = fat.FwhmMinorPx / refA.FwhmMinorPx;
+        var msg = $"gm {gmRatio:F2} minor {minorRatio:F2} / {string.Join(" / ", r1.Reasons)}";
+        Assert.True(gmRatio < 1.25, msg);        // 相乗平均では見逃す
+        Assert.True(minorRatio >= 1.25, msg);    // 短径なら太い
+        Assert.Contains(r1.Reasons, x => x.Contains("星像が太い") && x.Contains("短径"));
+    }
 }

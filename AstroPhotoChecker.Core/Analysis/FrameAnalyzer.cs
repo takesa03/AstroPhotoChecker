@@ -32,6 +32,8 @@ public sealed record FrameAnalysis
 
     /// <summary>計測した星の中央値。長さはセンサーの画素。</summary>
     public required double FwhmPx { get; init; }
+    /// <summary>短径の FWHM の中央値（センサーの画素）。流れの影響を受けにくい（ピント・シーイングの目安）。</summary>
+    public double FwhmMinorPx { get; init; } = double.NaN;
     public required double HfrPx { get; init; }
     public required double Eccentricity { get; init; }
     public required double Elongation { get; init; }
@@ -115,6 +117,7 @@ public sealed class FrameAnalyzer
             MeasuredCount = stars.Count,
             SaturatedCount = det.SaturatedCount,
             FwhmPx = Med(s => s.Fwhm) * bin,
+            FwhmMinorPx = Med(s => s.FwhmMinor) * bin,
             HfrPx = Med(s => s.Hfr) * bin,
             Eccentricity = Med(s => s.Eccentricity),
             Elongation = Med(s => s.Elongation),

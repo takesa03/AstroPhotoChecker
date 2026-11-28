@@ -279,12 +279,20 @@ public sealed class FrameEvaluator
         // 基準自体が流れているときは、伸びの基準値を上限で頭打ちにする（流れた基準と比べると流れを見逃すため）
         if (ReferenceLooksTrailed(refA)) refValues[Elongation] = Math.Min(refValues[Elongation], t.ReferenceMaxElongation);
         var toRef = Ratios(a, refValues);
+        // 基準自体が流れているときは、FWHM（長径と短径の相乗平均）が流れのぶん大きくなり比較が甘くなるので、
+        // 短径どうし（ピント・シーイングの差）で比べる
+        bool fwhmByMinor = false;
+        if (ReferenceLooksTrailed(refA) && a.FwhmMinorPx > 0 && refA.FwhmMinorPx > 0)
+        {
+            toRef[Fwhm] = CorrectedFwhm(a, a.FwhmMinorPx) / CorrectedFwhm(refA, refA.FwhmMinorPx);
+            fwhmByMinor = true;
+        }
         var pos = Locate(a, refA);
         // 対応した星どうしの明るさの比があれば、透明度はそちらで見る（明るい星の上位の比より正確）
         if (!double.IsNaN(pos.MatchedFluxRatio)) toRef[Flux] = pos.MatchedFluxRatio;
         var recent = new Dictionary<string, double>
         {
-            [Fwhm] = Robust.Median(g.Recent.Select(CorrectedFwhm)),
+            [Fwhm] = Robust.Median(g.Recent.Select(x => CorrectedFwhm(x))),
             [StarCount] = Robust.Median(g.Recent.Select(x => (double)x.StarCount)),
             [Flux] = Robust.Median(g.Recent.Select(x => x.MedianFlux)),
             [Background] = Robust.Median(g.Recent.Select(x => x.Background)),
@@ -317,10 +325,12 @@ public sealed class FrameEvaluator
         else
         {
             double fw = Worst(Fwhm, true);
+            bool byMinor = fwhmByMinor && fw == toRef.GetValueOrDefault(Fwhm, double.NaN);
+            var notes = new List<string>();
+            if (byMinor) notes.Add("基準が流れているため短径で比較");
+            if (AirmassOf(a) is not null && t.FwhmAirmassExponent > 0) notes.Add("高度の補正後");
             Raise(Level(fw, t.FwhmCaution, t.FwhmWarning, true),
-                  AirmassOf(a) is not null && t.FwhmAirmassExponent > 0
-                      ? $"星像が太い（FWHM {fw:F2} 倍、高度の補正後）"
-                      : $"星像が太い（FWHM {fw:F2} 倍）");
+                  $"星像が太い（FWHM {fw:F2} 倍{(notes.Count > 0 ? "、" + string.Join("、", notes) : "")}）");
 
             double el = Worst(Elongation, true);
             var elLevel = Level(el, t.ElongationCaution, t.ElongationWarning, true);
@@ -558,8 +568,11 @@ public sealed class FrameEvaluator
     private double Score(FrameAnalysis a) => CorrectedFwhm(a) * a.Elongation;
 
     /// <summary>エアマスで補正した FWHM（エアマス 1 に換算）。エアマスが分からなければそのまま。</summary>
-    public double CorrectedFwhm(FrameAnalysis a)
-        => AirmassOf(a) is { } x && Thresholds.FwhmAirmassExponent > 0 ? a.FwhmPx / Math.Pow(x, Thresholds.FwhmAirmassExponent) : a.FwhmPx;
+    public double CorrectedFwhm(FrameAnalysis a) => CorrectedFwhm(a, a.FwhmPx);
+
+    /// <summary>FWHM（または短径）をエアマスで補正した値。</summary>
+    public double CorrectedFwhm(FrameAnalysis a, double fwhmPx)
+        => AirmassOf(a) is { } x && Thresholds.FwhmAirmassExponent > 0 ? fwhmPx / Math.Pow(x, Thresholds.FwhmAirmassExponent) : fwhmPx;
 
     /// <summary>エアマス（ヘッダーの AIRMASS、無ければ高度から Pickering の式で求める）。</summary>
     public static double? AirmassOf(FrameAnalysis a)

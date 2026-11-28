@@ -126,6 +126,7 @@ public sealed class FrameJournal
                 ["stars.measured"] = a.MeasuredCount,
                 ["stars.saturated"] = a.SaturatedCount,
                 ["stars.fwhmPx"] = Num(a.FwhmPx),
+                ["stars.fwhmMinorPx"] = Num(a.FwhmMinorPx),
                 ["stars.fwhmArcsec"] = a.FwhmArcsec is { } fa ? Num(fa) : null,
                 ["stars.hfrPx"] = Num(a.HfrPx),
                 ["stars.eccentricity"] = Num(a.Eccentricity),

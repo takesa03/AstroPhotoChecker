@@ -502,6 +502,7 @@ Advanced API プラグイン（christian-photo/ninaAPI）。調べた資料：Op
 4. まず v2 に合わせ、イベント名の違いは対応表で吸収して v3 にも広げる。
 
 **観測所の環境（2026-11-29）**：プラグイン 2.2.15.4（v2）、API 有効、ポート 1888、Access-Control-Allow-Origin ヘッダー オン、設定に認証・SSL の項目なし。設定画面に IP アドレス・PC 名の URL が出ている（他の PC から使う前提の作り）。開発の PC からは観測所のネットワークに届かないので、確認は観測所の PC で `apc nina-probe` を実行して結果を見る（`dotnet publish AstroPhotoChecker.Cli -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/apc` で 1 ファイルの apc.exe、約 160 MB）。
+- nina-probe の結果（2026-11-29）：N.I.N.A 3.2.0.9001・プラグイン 2.2.15.4。N.I.N.A の PC 自身と、**別の PC（192.168.2.242 宛て）の両方から認証なしで REST と WebSocket に接続できた**（ファイアウォールの設定は不要だった）。ループ撮影（保存なし）では IMAGE-PREPARED だけが 1 秒ごとに届き、IMAGE-SAVE は出ない。フィルターホイールをつないでいないと 1 枚ごとに FILTERWHEEL-DISCONNECTED が届く（無視する）。IMAGE-SAVE の中身（Filename の形）は未確認。
 
 ## 11. リスクと対策
 

@@ -158,7 +158,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <!-- ストレッチの操作（表示だけ。元画像と判定には影響しない）。クリックで拡大にならないよう、ここでのクリックは止める -->
-                    <Border Grid.Row="1" HorizontalAlignment="Stretch" Background="#FF1A1A1A" Padding="6,4"
+                    <Border x:Name="StretchBar" Grid.Row="1" HorizontalAlignment="Stretch" Background="#FF1A1A1A" Padding="6,4"
                             Cursor="Arrow" MouseLeftButtonUp="StretchBar_MouseUp" ToolTip="表示のストレッチ（元の画像と判定には影響しません）">
                         <WrapPanel Orientation="Horizontal">
                             <ComboBox Width="72" Margin="0,0,6,0" ItemsSource="{Binding StretchModeNames}" SelectedIndex="{Binding StretchModeIndex}"/>
@@ -209,6 +209,10 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
+            <!-- 標準レイアウトの左右の境界（ドラッグで左側の幅を変える） -->
+            <GridSplitter x:Name="ColumnSplitter" Grid.Column="1" Width="10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          Background="Transparent" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Cursor="SizeWE"
+                          ToolTip="ドラッグで左右の幅を変える" DragCompleted="ColumnSplitter_DragCompleted"/>
             <GridSplitter x:Name="HistorySplitter" HorizontalAlignment="Stretch" Height="6" Background="Transparent" ResizeDirection="Rows"/>
 
             <!-- 判定履歴 -->

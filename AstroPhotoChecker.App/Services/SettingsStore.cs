@@ -139,6 +139,8 @@ public class WindowSettings
     public double Height { get; set; } = 900;
     public bool Maximized { get; set; }
     public double HistoryHeight { get; set; } = 220;
+    /// <summary>標準レイアウトの左側（状態・プレビュー）の幅。</summary>
+    public double LeftWidth { get; set; } = 480;
 }
 
 public static class SettingsStore

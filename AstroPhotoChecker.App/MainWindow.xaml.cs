@@ -68,20 +68,26 @@ public partial class MainWindow : Window
         if (stream)
         {
             MainCol0.Width = new GridLength(1, GridUnitType.Star);
+            MainCol0.MinWidth = 0;
+            MainCol2.MinWidth = 0;
             MainCol1.Width = new GridLength(0);
             MainCol2.Width = new GridLength(0);
             // 狭い枠でも各部が消えないよう、プレビュー・グラフ・履歴は比率で分ける（最小の高さあり）
-            rows.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 90 });   // プレビュー
+            // プレビューを優先して大きく（配信で見せたいのは画像）。グラフ・履歴は最小限の高さを保つ
+            rows.Add(new RowDefinition { Height = new GridLength(5, GridUnitType.Star), MinHeight = 160 });  // プレビュー
             rows.Add(new RowDefinition { Height = GridLength.Auto });                                       // 状態
             rows.Add(new RowDefinition { Height = GridLength.Auto });                                       // 情報
-            rows.Add(new RowDefinition { Height = new GridLength(3, GridUnitType.Star), MinHeight = 160 });  // グラフ
+            rows.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 140 });  // グラフ
             rows.Add(new RowDefinition { Height = new GridLength(6) });                                     // 区切り
-            rows.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 80 });   // 履歴
+            rows.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 70 });   // 履歴
             Place(PreviewPanel, 0, 0); PreviewPanel.Margin = new Thickness(0, 0, 0, 8);
             Place(BannerPanel, 1, 0);
             Place(InfoPanel, 2, 0);
             Place(ChartsPanel, 3, 0);
             Place(HistorySplitter, 4, 0);
+            ColumnSplitter.Visibility = Visibility.Collapsed;
+            // 配信用の狭い枠ではプレビューを大きく見せるため、表示の調整の帯は出さない（標準レイアウトで調整した値はそのまま使う）
+            StretchBar.Visibility = Visibility.Collapsed;
             Place(HistoryPanel, 5, 0);
             TopBar.Visibility = Visibility.Collapsed;
             UseLatestButton.Content = "最新を基準に";
@@ -95,7 +101,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            MainCol0.Width = new GridLength(480);
+            MainCol0.Width = new GridLength(Math.Max(MinLeftWidth, _windowSettings.LeftWidth));
+            MainCol0.MinWidth = MinLeftWidth;
+            MainCol2.MinWidth = MinRightWidth;
             MainCol1.Width = new GridLength(10);
             MainCol2.Width = new GridLength(1, GridUnitType.Star);
             rows.Add(new RowDefinition { Height = GridLength.Auto });
@@ -108,6 +116,9 @@ public partial class MainWindow : Window
             Place(PreviewPanel, 2, 0, rowSpan: 3); PreviewPanel.Margin = new Thickness(0);
             Place(ChartsPanel, 0, 2, rowSpan: 3);
             Place(HistorySplitter, 3, 2);
+            Place(ColumnSplitter, 0, 1, rowSpan: 5);
+            ColumnSplitter.Visibility = Visibility.Visible;
+            StretchBar.Visibility = Visibility.Visible;
             Place(HistoryPanel, 4, 2);
             TopBar.Visibility = Visibility.Visible;
             UseLatestButton.Content = "最新を基準にする";
@@ -123,6 +134,16 @@ public partial class MainWindow : Window
     // レイアウトを変えたあと、実際の大きさが決まってからグラフを描き直す（大きさ 0 のまま描かれるのを避ける）
     private void RefreshGraphLater()
         => Dispatcher.BeginInvoke(new Action(_vm.RefreshGraph), System.Windows.Threading.DispatcherPriority.Loaded);
+
+    private const double MinLeftWidth = 320, MinRightWidth = 360;
+
+    private void ColumnSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        if (_isStream) return;
+        _windowSettings.LeftWidth = MainCol0.ActualWidth;
+        SaveBounds();
+        RefreshGraphLater();
+    }
 
     private static void Place(UIElement e, int row, int col, int rowSpan = 1)
     {
@@ -181,6 +202,7 @@ public partial class MainWindow : Window
             _windowSettings.Height = r.Height;
             _windowSettings.Maximized = WindowState == WindowState.Maximized;
             if (MainArea.RowDefinitions.Count == 5) _windowSettings.HistoryHeight = MainArea.RowDefinitions[4].ActualHeight;
+            if (!_isStream && MainCol0.ActualWidth > 0) _windowSettings.LeftWidth = MainCol0.ActualWidth;
         }
         SettingsStore.SaveWindow(_windowSettings);
     }

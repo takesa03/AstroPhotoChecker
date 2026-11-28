@@ -19,7 +19,7 @@ public static class SessionReport
         catch (TimeZoneNotFoundException) { return TimeZoneInfo.CreateCustomTimeZone("JST", TimeSpan.FromHours(9), "JST", "JST"); }
     }
 
-    private static DateTime ToJst(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Jst);
+    internal static DateTime ToJst(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Jst);
 
     public static void Write(string path, string title, IReadOnlyList<FrameRecord> records, IReadOnlyList<FileAction> rejected, ExportOptions? options = null)
     {
@@ -139,13 +139,13 @@ public static class SessionReport
 
     private static string Fmt(double v) => Math.Abs(v) >= 100 ? v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture);
 
-    private static double Median(List<double> v)
+    internal static double Median(List<double> v)
     {
         var s = v.OrderBy(x => x).ToList();
         return s.Count % 2 == 1 ? s[s.Count / 2] : (s[s.Count / 2 - 1] + s[s.Count / 2]) / 2;
     }
 
-    private const string Css = """
+    internal const string Css = """
         :root{--bg:#f7f7f5;--fg:#1d1d1f;--mut:#6b6b70;--card:#fff;--line:#e3e3e0;--acc:#2f7fd0;--n:#2e7d32;--c:#c77800;--w:#c62828}
         @media (prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#dcdcdc;--mut:#9d9d9d;--card:#252526;--line:#3f3f46;--acc:#378add}}
         *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "Segoe UI","Yu Gothic UI","Meiryo",sans-serif}

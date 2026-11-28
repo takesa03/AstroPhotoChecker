@@ -42,4 +42,22 @@ public class ExportTests
         Assert.Contains("ガイド", html);
         Assert.DoesNotContain(dir.Path, html);   // フォルダのパスは載せない
     }
+
+    [Fact]
+    public void SessionComparison_Summarizes_AndWritesFiles()
+    {
+        var recs = new[] { Rec("a.fits", 0, 100, 0), Rec("b.fits", 1, 80, 3), Rec("c.fits", 2, 30, 6), Rec("d.fits", 0, 95, 9) };
+        var s = SessionComparison.Summarize("night1", recs);
+        Assert.Equal(4, s.Frames);
+        Assert.Equal(1, s.Cautions);
+        Assert.Equal(1, s.Warnings);
+        Assert.Equal(0.5, s.NormalRatio);
+        Assert.Equal(12, s.ExposureMin);
+        Assert.Equal(4.0, s.FwhmPx);
+        using var d = new TempDir();
+        SessionComparison.WriteHtml(d.File("c.html"), "比較", [s]);
+        SessionComparison.WriteCsv(d.File("c.csv"), [s]);
+        Assert.Contains("night1", File.ReadAllText(d.File("c.html")));
+        Assert.Equal(2, File.ReadAllLines(d.File("c.csv")).Length);
+    }
 }

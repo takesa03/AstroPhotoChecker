@@ -47,6 +47,7 @@ try
         "solve" => Solve(),
         "annotate" => Annotate(),
         "export" => Export(),
+        "compare" => Compare(),
         _ => Unknown(),
     };
 }
@@ -95,6 +96,7 @@ void PrintUsage()
                [--objects]               写野に入っている天体も表示（ASTAP の deep_sky.csv を使う）
           export <folder> --format dss|list|weights|report -o <out>
                                          check の記録から採用フレーム（警告・退避済みを除く）を書き出す
+          compare <folder>... [--analyze] [-o out.html|out.csv] [--title 題名]   セッションの比較（記録が無ければ --analyze でその場で判定。何も書かない）
                [--no-caution]            注意のフレームも除く
                [--min-score <N>]         スコアが N 未満も除く
                [--group <名前>]          フィルターのグループで絞る
@@ -481,6 +483,58 @@ int Annotate()
     OpenCvSharp.Cv2.ImWrite(outPath, small);
     Console.WriteLine($"{Path.GetFileName(outPath)}: 天体 {objects.Count} 個（{string.Join("、", objects.Take(8).Select(o => o.Name))}{(objects.Count > 8 ? " …" : "")}）");
     return 0;
+}
+
+int Compare()
+{
+    // 記録（frames.jsonl）の無いフォルダは --analyze でその場で判定する（何も書かない）
+    bool analyze = Flag("--analyze");
+    var outPath = Opt("-o");
+    var title = Opt("--title") ?? "セッションの比較";
+    if (rest.Count == 0) { Console.Error.WriteLine("フォルダを1つ以上指定してください"); return 1; }
+    var sessions = new List<SessionSummary>();
+    foreach (var arg in rest)
+    {
+        var folder = Path.GetFullPath(arg);
+        var name = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, '/'));
+        IReadOnlyList<FrameRecord> records = new FrameJournal(folder).ReadLatest();
+        if (records.Count == 0 && analyze) records = AnalyzeInMemory(folder);
+        if (records.Count == 0) { Console.Error.WriteLine($"{name}: 記録がありません（--analyze でその場で判定、または apc check {arg} --out <フォルダ>）"); continue; }
+        sessions.Add(SessionComparison.Summarize(name, records));
+        Console.Error.WriteLine($"{name}: {records.Count} 枚");
+    }
+    if (sessions.Count == 0) return 1;
+    Console.WriteLine("開始(JST)         枚数  正常   総露出  FWHM(\")  最小   (px)   星数   伸び  背景    焦点距離  カメラ / 対象 / セッション");
+    foreach (var s in sessions.OrderBy(s => s.StartUtc))
+    {
+        var jst = TimeZoneInfo.ConvertTimeFromUtc(s.StartUtc, TimeZoneInfo.FindSystemTimeZoneById("Tokyo Standard Time"));
+        Console.WriteLine($"{jst:yyyy-MM-dd HH:mm}  {s.Frames,4}  {s.NormalRatio,4:P0}  {s.ExposureMin,5:0} 分  {Fmt(s.FwhmArcsec, "F2"),6}  {Fmt(s.BestFwhmArcsec, "F2"),5}  {Fmt(s.FwhmPx, "F2"),5}  {Fmt(s.Stars, "F0"),5}  {Fmt(s.Elongation, "F2"),4}  {Fmt(s.Background * 100, "F1"),5}%  {Fmt(s.EffectiveFocalMm ?? s.FocalLengthMm, "F0"),5} mm  {s.Camera} / {s.Object} / {s.Name}");
+    }
+    if (outPath != null)
+    {
+        if (outPath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)) SessionComparison.WriteCsv(outPath, sessions);
+        else SessionComparison.WriteHtml(outPath, title, sessions);
+        Console.WriteLine($"書き出し: {outPath}");
+    }
+    return 0;
+}
+
+/// <summary>フォルダのライトを撮影時刻の順に判定して記録を作る（ファイルには書かない）。</summary>
+List<FrameRecord> AnalyzeInMemory(string folder)
+{
+    var cat = FrameCatalog.Scan(folder, new CatalogOptions());
+    var analyzer = new FrameAnalyzer();
+    var evaluator = new FrameEvaluator();
+    var journal = new FrameJournal(folder);
+    var list = new List<FrameRecord>();
+    foreach (var f in cat.Frames)
+    {
+        if (!f.IsLight || f.Error != null) continue;
+        var a = analyzer.Analyze(f.Path);
+        var r = evaluator.Evaluate(a);
+        list.Add(journal.CreateRecord(a, r, f.Segment));
+    }
+    return list;
 }
 
 int Export()

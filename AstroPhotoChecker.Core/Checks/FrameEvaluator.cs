@@ -512,7 +512,9 @@ public sealed class FrameEvaluator
     {
         var c = a.Capture; var rc = r.Capture;
         static bool Diff(double? x, double? y) => x is { } p && y is { } q && Math.Abs(p - q) > 1e-6;
-        if (Diff(c.ExposureSec, rc.ExposureSec)) yield return (CheckLevel.Warning, $"露出時間が基準と違う（{c.ExposureSec:0.##} s ／ 基準 {rc.ExposureSec:0.##} s）");
+        // 一眼レフのバルブ撮影（外部のタイマー）では露出時間が 1 秒ほどばらつくので、1.5 秒か 2% までは同じとみなす
+        static bool ExpDiff(double? x, double? y) => x is { } p && y is { } q && Math.Abs(p - q) > Math.Max(1e-6, Math.Min(1.5, 0.02 * Math.Max(p, q)));
+        if (ExpDiff(c.ExposureSec, rc.ExposureSec)) yield return (CheckLevel.Warning, $"露出時間が基準と違う（{c.ExposureSec:0.##} s ／ 基準 {rc.ExposureSec:0.##} s）");
         if (Diff(c.Gain, rc.Gain)) yield return (CheckLevel.Warning, $"ゲインが基準と違う（{c.Gain:0.##} ／ 基準 {rc.Gain:0.##}）");
         if (Diff(c.Offset, rc.Offset)) yield return (CheckLevel.Warning, $"オフセットが基準と違う（{c.Offset:0.##} ／ 基準 {rc.Offset:0.##}）");
         if (c.BinX != rc.BinX || c.BinY != rc.BinY) yield return (CheckLevel.Warning, $"ビニングが基準と違う（{c.BinX}×{c.BinY} ／ 基準 {rc.BinX}×{rc.BinY}）");

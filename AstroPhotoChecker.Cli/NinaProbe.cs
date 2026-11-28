@@ -26,7 +26,6 @@ internal static class NinaProbe
             ("プラグインの版", "/version"),
             ("N.I.N.A の版", "/version/nina"),
             ("画像の数（ライト）", "/image-history?count=true&imageType=LIGHT"),
-            ("最後の画像", "/image-history?index=-1"),
             ("ガイド", "/equipment/guider/info"),
             ("シーケンスの状態（先頭）", "/sequence/state"),
         })
@@ -43,6 +42,9 @@ internal static class NinaProbe
                 if (path == "/version") { ok = false; break; }
             }
         }
+
+        // 最後の画像（index=-1 は使えないので、数を数えてから）
+        if (ok) await ShowLastImage(http, baseUrl, W);
 
         if (ok && seconds > 0)
         {
@@ -65,8 +67,18 @@ internal static class NinaProbe
                         ms.Write(buf, 0, r.Count);
                     } while (!r.EndOfMessage);
                     if (r.MessageType == WebSocketMessageType.Close) break;
-                    W($"-- {DateTime.Now:HH:mm:ss} イベント");
-                    W(Shorten(Pretty(Encoding.UTF8.GetString(ms.ToArray())), 4000));
+                    var json = Encoding.UTF8.GetString(ms.ToArray());
+                    // 中身の無いイベント（IMAGE-PREPARED など）は 1 行で
+                    string? ev = null;
+                    try
+                    {
+                        using var d = JsonDocument.Parse(json);
+                        var resp = d.RootElement.GetProperty("Response");
+                        if (resp.ValueKind == JsonValueKind.Object && resp.EnumerateObject().Count() == 1 && resp.TryGetProperty("Event", out var e)) ev = e.GetString();
+                    }
+                    catch (Exception x) when (x is JsonException or KeyNotFoundException or InvalidOperationException) { }
+                    if (ev != null) W($"-- {DateTime.Now:HH:mm:ss} {ev}");
+                    else { W($"-- {DateTime.Now:HH:mm:ss} イベント"); W(Shorten(Pretty(json), 4000)); }
                 }
             }
             catch (OperationCanceledException) { }
@@ -80,6 +92,23 @@ internal static class NinaProbe
             Console.WriteLine($"書き出し: {outPath}");
         }
         return ok ? 0 : 1;
+    }
+
+    private static async Task ShowLastImage(HttpClient http, string baseUrl, Action<string> W)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(await http.GetStringAsync(baseUrl + "/image-history?count=true"));
+            int n = doc.RootElement.GetProperty("Response").GetInt32();
+            if (n == 0) { W("-- 最後の画像：まだありません（N.I.N.A を起動してから保存した画像だけが履歴に入る）"); return; }
+            var text = await http.GetStringAsync(baseUrl + $"/image-history?index={n - 1}");
+            W($"-- 最後の画像（全 {n} 枚）  GET /image-history?index={n - 1}");
+            W(Shorten(Pretty(text), 4000));
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            W($"-- 最後の画像  失敗: {e.Message}");
+        }
     }
 
     private static string Pretty(string json)

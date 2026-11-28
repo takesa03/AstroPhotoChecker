@@ -20,8 +20,14 @@ public sealed class CameraSensors
 
     public static CameraSensors BuiltIn { get; } = LoadBuiltIn();
 
+    /// <summary>機種名で探す。完全に一致しなければ、メーカー名を除いた機種名（末尾）の一致でも探す。</summary>
     public CameraSensor? Find(string? model)
-        => !string.IsNullOrWhiteSpace(model) && _byModel.TryGetValue(model.Trim(), out var s) ? s : null;
+    {
+        if (string.IsNullOrWhiteSpace(model)) return null;
+        var m = model.Trim();
+        if (_byModel.TryGetValue(m, out var s)) return s;
+        return _byModel.Values.FirstOrDefault(c => c.Model.EndsWith(" " + m, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>組み込みの表に、設定フォルダのファイル（あれば）を重ねた表。</summary>
     public static CameraSensors Load(string? overridePath)

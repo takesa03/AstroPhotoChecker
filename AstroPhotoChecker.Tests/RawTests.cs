@@ -87,4 +87,24 @@ public class RawTests
         Assert.Equal(35.9, t.Find("Nikon Z 6")!.WidthMm);
         Assert.NotNull(t.Find("Sony ILCE-7S"));
     }
+
+    [Fact]
+    public void CameraSensors_FitsInstrumentName_MatchesWithoutMaker()
+    {
+        var s = CameraSensors.BuiltIn.Find("SC571CC");
+        Assert.NotNull(s);
+        Assert.Equal(3.76, s!.PitchUm);
+        Assert.Null(CameraSensors.BuiltIn.Find("571CC"));
+    }
+
+    [Fact]
+    public void CaptureInfo_FillsPixelSizeFromTable_WhenHeaderLacksIt()
+    {
+        var h = new FitsHeader();
+        h.Add(new HeaderCard("INSTRUME", "SC571CC", null, true));
+        h.Add(new HeaderCard("FOCALLEN", "280", null, false));
+        var c = new CaptureInfoReader().Read("x.fits", h);
+        Assert.Equal(3.76, c.PixelSizeXUm);
+        Assert.Equal(15.7, c.SensorHeightMm);
+    }
 }

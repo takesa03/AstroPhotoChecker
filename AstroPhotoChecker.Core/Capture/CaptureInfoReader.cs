@@ -12,6 +12,10 @@ public sealed class CaptureInfoReader
 
     /// <param name="fileNamePattern">ファイル名の日時のパターン（null なら N.I.N.A の既定）。</param>
     /// <param name="localZone">ファイル名の時刻を UTC に直すときのタイムゾーン（null ならこの PC の設定）。</param>
+    /// <summary>機種ごとのセンサー情報の表（null なら RAW の読み込みと同じ表）。</summary>
+    public CameraSensors? SensorTable { get; init; }
+    private CameraSensors Sensors => SensorTable ?? RawLoader.Sensors;
+
     public CaptureInfoReader(HeaderMap? map = null, string? fileNamePattern = null, TimeZoneInfo? localZone = null)
     {
         _map = map ?? HeaderMap.BuiltIn;
@@ -78,6 +82,10 @@ public sealed class CaptureInfoReader
         // 日本語の対象名が ASCII に変換できず "????" になっていることがある（参考データで確認）
         if (obj != null && obj.Trim('?', ' ').Length == 0) obj = null;
 
+        // ヘッダーに画素サイズ・センサーの大きさが無ければ、機種ごとの表から補う
+        var camera = Str("Camera");
+        var sensor = Sensors.Find(camera);
+
         return new CaptureInfo
         {
             FilePath = path,
@@ -97,18 +105,18 @@ public sealed class CaptureInfoReader
             SetTempC = Num("SetTempC"),
             ReadoutMode = Str("ReadoutMode"),
             Filter = Str("Filter"),
-            Camera = Str("Camera"),
+            Camera = camera,
             Telescope = Str("Telescope"),
             FocalLengthMm = Num("FocalLengthMm"),
             FocalRatio = Num("FocalRatio"),
-            PixelSizeXUm = Num("PixelSizeXUm"),
-            PixelSizeYUm = Num("PixelSizeYUm"),
+            PixelSizeXUm = Num("PixelSizeXUm") ?? (sensor?.PitchUm > 0 ? sensor.PitchUm : null),
+            PixelSizeYUm = Num("PixelSizeYUm") ?? Num("PixelSizeXUm") ?? (sensor?.PitchUm > 0 ? sensor.PitchUm : null),
             BinX = (int)(Num("BinX") ?? 1),
             BinY = (int)(Num("BinY") ?? 1),
             BayerPattern = h.GetString("BAYERPAT")?.Trim() is { Length: > 0 } bp ? bp : null,
             ColorCamera = h.GetBool("COLORCAM") == true,
-            SensorWidthMm = h.GetDouble("SENSORW"),
-            SensorHeightMm = h.GetDouble("SENSORH"),
+            SensorWidthMm = h.GetDouble("SENSORW") ?? (sensor?.WidthMm > 0 ? sensor.WidthMm : null),
+            SensorHeightMm = h.GetDouble("SENSORH") ?? (sensor?.HeightMm > 0 ? sensor.HeightMm : null),
             Object = obj,
             MountRaDeg = mountRa,
             MountDecDeg = mountDec,

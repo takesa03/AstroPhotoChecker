@@ -1,5 +1,5 @@
 {
-  "_comment": "機種ごとのセンサー情報（センサーの大きさ mm・画素ピッチ µm・有効画素数）。機種名は LibRaw の「メーカー 機種」。設定フォルダの camera_sensors.json で追加・上書きできる",
+  "_comment": "機種ごとのセンサー情報（センサーの大きさ mm・画素ピッチ µm・有効画素数）。機種名は LibRaw の「メーカー 機種」。FITS の INSTRUME が機種名の末尾と一致しても使う（SC571CC → SVBONY SC571CC）。設定フォルダの camera_sensors.json で追加・上書きできる",
   "cameras": [
     { "model": "Canon EOS 40D",     "widthMm": 22.2, "heightMm": 14.8, "pitchUm": 5.7,  "pixels": "3888x2592" },
     { "model": "Canon EOS 50D",     "widthMm": 22.3, "heightMm": 14.9, "pitchUm": 4.7,  "pixels": "4752x3168" },
@@ -9,6 +9,7 @@
     { "model": "Sony ILCE-7S",      "widthMm": 35.6, "heightMm": 23.8, "pitchUm": 8.4,  "pixels": "4240x2832" },
     { "model": "Sony ILCE-7SM2",    "widthMm": 35.6, "heightMm": 23.8, "pitchUm": 8.4,  "pixels": "4240x2832" },
     { "model": "Sony ZV-E10",       "widthMm": 23.5, "heightMm": 15.6, "pitchUm": 3.9,  "pixels": "6000x4000" },
-    { "model": "Fujifilm X-T1",     "widthMm": 23.6, "heightMm": 15.6, "pitchUm": 4.8,  "pixels": "4896x3264" }
+    { "model": "Fujifilm X-T1",     "widthMm": 23.6, "heightMm": 15.6, "pitchUm": 4.8,  "pixels": "4896x3264" },
+    { "model": "SVBONY SC571CC",    "widthMm": 23.4, "heightMm": 15.7, "pitchUm": 3.76, "pixels": "6224x4168" }
   ]
 }

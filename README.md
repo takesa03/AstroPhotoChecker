@@ -65,6 +65,7 @@ dotnet run --project AstroPhotoChecker.Cli -c Release -- <command>
 | `solve <file\|folder>... [--astap <path>] [--radius 10] [--objects]` | ASTAP でプレートソルブし、写野の中心・画素スケール・回転・実効焦点距離（と写野の天体）を表示 |
 | `export <folder> --format dss\|list\|weights\|report -o <out> [--no-caution] [--min-score N] [--group G]` | 採用フレームの一覧・セッションのレポートを書き出す |
 | `compare <folder>... [--analyze] [-o 比較.html\|比較.csv] [--title 題名]` | セッションの比較（枚数・正常の割合・FWHM″・星数など）。記録の無いフォルダは `--analyze` でその場で判定（何も書かない） |
+| `nina-probe [<N.I.N.A の PC>] [--port 1888] [--seconds 300] [-o 結果.txt]` | N.I.N.A の Advanced API（v2）への接続を確かめ、版・画像の履歴・ガイドの情報と WebSocket のイベントをそのまま表示する（読むだけ） |
 | `annotate <file> -o <out.jpg> [--width 2000]` | プレートソルブして、天体の名前を描き込んだ画像を書き出す |
 
 ## ビルドとテスト

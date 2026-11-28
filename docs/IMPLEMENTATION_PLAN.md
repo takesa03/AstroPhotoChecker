@@ -501,6 +501,8 @@ Advanced API プラグイン（christian-photo/ninaAPI）。調べた資料：Op
 3. 撮影の操作（シーケンスの停止など）は、誤って止めると撮影を失うので、別の段階として、ユーザーの確認のうえで決める（既定オフ・警告が N 枚続いたら、など）。
 4. まず v2 に合わせ、イベント名の違いは対応表で吸収して v3 にも広げる。
 
+**観測所の環境（2026-11-29）**：プラグイン 2.2.15.4（v2）、API 有効、ポート 1888、Access-Control-Allow-Origin ヘッダー オン、設定に認証・SSL の項目なし。設定画面に IP アドレス・PC 名の URL が出ている（他の PC から使う前提の作り）。開発の PC からは観測所のネットワークに届かないので、確認は観測所の PC で `apc nina-probe` を実行して結果を見る（`dotnet publish AstroPhotoChecker.Cli -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/apc` で 1 ファイルの apc.exe、約 160 MB）。
+
 ## 11. リスクと対策
 
 | リスク | 対策 |

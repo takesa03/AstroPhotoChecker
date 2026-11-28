@@ -48,6 +48,7 @@ try
         "annotate" => Annotate(),
         "export" => Export(),
         "compare" => Compare(),
+        "nina-probe" => NinaProbeCmd(),
         _ => Unknown(),
     };
 }
@@ -97,6 +98,7 @@ void PrintUsage()
           export <folder> --format dss|list|weights|report -o <out>
                                          check の記録から採用フレーム（警告・退避済みを除く）を書き出す
           compare <folder>... [--analyze] [-o out.html|out.csv] [--title 題名]   セッションの比較（記録が無ければ --analyze でその場で判定。何も書かない）
+          nina-probe [<N.I.N.A の PC>] [--port 1888] [--seconds 300] [-o 結果.txt]   N.I.N.A の Advanced API への接続を確かめ、イベントを表示（読むだけ）
                [--no-caution]            注意のフレームも除く
                [--min-score <N>]         スコアが N 未満も除く
                [--group <名前>]          フィルターのグループで絞る
@@ -483,6 +485,15 @@ int Annotate()
     OpenCvSharp.Cv2.ImWrite(outPath, small);
     Console.WriteLine($"{Path.GetFileName(outPath)}: 天体 {objects.Count} 個（{string.Join("、", objects.Take(8).Select(o => o.Name))}{(objects.Count > 8 ? " …" : "")}）");
     return 0;
+}
+
+int NinaProbeCmd()
+{
+    int port = int.Parse(Opt("--port") ?? "1888");
+    int seconds = int.Parse(Opt("--seconds") ?? "300");
+    var outPath = Opt("-o");
+    var host = rest.Count > 0 ? rest[0] : "localhost";
+    return AstroPhotoChecker.Cli.NinaProbe.RunAsync(host, port, seconds, outPath).GetAwaiter().GetResult();
 }
 
 int Compare()

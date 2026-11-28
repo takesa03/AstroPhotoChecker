@@ -76,7 +76,7 @@ void PrintUsage()
           scan <folder> [-r]             フォルダのフレームを撮影時刻順に一覧（区切り・フィルターのグループ）
                [--gap-factor 2] [--min-gap 120] [--pattern <regex>]
           preview <file> -o <out.png>    ストレッチしたプレビューを書き出す（元画像は変更しない）
-               [--mode auto|linear|asinh] [--linked] [--width 1600] [--target 0.25]
+               [--mode auto|linear|asinh] [--linked] [--awb] [--width 1600] [--target 0.25]
           synth -o <folder> [--size 1600x1072] [--bayer RGGB]
                                          合成星野画像のセット（正常・流れ・二重像・ずれ・衛星・雲）を作る
           complete <file>...             ファイルが最後まで書き込まれているかを確認
@@ -196,6 +196,7 @@ int Preview()
     int width = int.Parse(Opt("--width") ?? "1600");
     double target = double.Parse(Opt("--target") ?? "0.25");
     bool linked = Flag("--linked");
+    bool awb = Flag("--awb");
     if (rest.Count != 1) { Console.Error.WriteLine("ファイルを1つ指定してください"); return 1; }
     var src = Path.GetFullPath(rest[0]);
     var dst = Path.GetFullPath(outPath);
@@ -203,7 +204,7 @@ int Preview()
 
     var sw = Stopwatch.StartNew();
     var img = ImageLoader.Load(src);
-    var settings = new StretchSettings { Mode = mode, Linked = linked, TargetBackground = target };
+    var settings = new StretchSettings { Mode = mode, Linked = linked, AutoWhiteBalance = awb, TargetBackground = target };
     var ext = Path.GetExtension(dst).ToLowerInvariant() is ".jpg" or ".jpeg" ? ".jpg" : ".png";
     var res = PreviewRenderer.Render(img.Image, settings, width, format: ext);
     File.WriteAllBytes(dst, res.Encoded);

@@ -183,7 +183,8 @@ public sealed class FrameMonitor : IDisposable
     {
         try
         {
-            return RenderDisplay(ImageLoader.Load(path).Image, null);
+            if (CachedDisplay(path) is { } cached) return StretchDisplay(cached, null);
+            return RenderDisplay(ImageLoader.Load(path).Image, null, path);
         }
         catch (Exception e) when (e is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
         {
@@ -192,9 +193,41 @@ public sealed class FrameMonitor : IDisposable
         }
     }
 
-    private DisplayImage RenderDisplay(ImageData img, StretchParams[]? fixedParams)
+    /// <summary>
+    /// 表示用の画像（デベイヤー後）を数枚だけ覚えておき、ストレッチを変えたときにファイルを読み直さずに描き直す。
+    /// </summary>
+    private readonly LinkedList<(string Path, ImageData Image)> _displayCache = new();
+    private const int DisplayCacheSize = 3;
+
+    private ImageData? CachedDisplay(string path)
+    {
+        lock (_displayCache)
+            return _displayCache.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase)).Image;
+    }
+
+    private void RememberDisplay(string path, ImageData img)
+    {
+        lock (_displayCache)
+        {
+            var old = _displayCache.FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase));
+            if (old.Image != null) _displayCache.Remove(old);
+            _displayCache.AddFirst((path, img));
+            while (_displayCache.Count > DisplayCacheSize) _displayCache.RemoveLast();
+        }
+    }
+
+    /// <summary>今の設定のストレッチで描き直す（プレビューのストレッチの操作から）。</summary>
+    public DisplayImage? Restretch(string path) => Render(path);
+
+    private DisplayImage RenderDisplay(ImageData img, StretchParams[]? fixedParams, string? path = null)
     {
         var disp = Debayer.ForDisplay(img);
+        if (path != null) RememberDisplay(path, disp);
+        return StretchDisplay(disp, fixedParams);
+    }
+
+    private DisplayImage StretchDisplay(ImageData disp, StretchParams[]? fixedParams)
+    {
         var s = _settings.ToStretchSettings();
         var ps = fixedParams ?? Stretch.Resolve(disp, s);
         return new DisplayImage(disp.Width, disp.Height, disp.Channels, Stretch.ToDisplay8(disp, ps, s), ps);
@@ -336,7 +369,7 @@ public sealed class FrameMonitor : IDisposable
                 r = r with { Reasons = [.. r.Reasons, $"N.I.N.A：露出中に{string.Join("・", notes)}"] };
         }
 
-        var display = RenderDisplay(loaded.Image, fixedStretch);
+        var display = RenderDisplay(loaded.Image, fixedStretch, path);
         if (r.IsReference) lock (_gate) _referenceStretch = display.Params;
 
         if (_journal != null)

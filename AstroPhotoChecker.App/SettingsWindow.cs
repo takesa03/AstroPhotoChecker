@@ -115,7 +115,9 @@ public sealed class SettingsWindow : Window
         Choice("方式", new[] { "オート", "asinh", "線形" }, () => _edit.StretchMode switch { StretchMode.Asinh => 1, StretchMode.Linear => 2, _ => 0 },
                i => _edit.StretchMode = i switch { 1 => StretchMode.Asinh, 2 => StretchMode.Linear, _ => StretchMode.Auto });
         Number("オートの背景の明るさ（0〜1）", () => _edit.StretchTarget, v => _edit.StretchTarget = Math.Clamp(v, 0.02, 0.8));
-        Check("RGB を同じ値でストレッチする（オフ：色ごとに合わせて色かぶりを取る）", () => _edit.StretchLinked, v => _edit.StretchLinked = v);
+        Choice("色の合わせ方", new[] { "色そのまま（RGB を同じ値で）", "背景を合わせる（色ごとに色かぶりを取る）", "オートホワイトバランス（背景を灰色、星の平均を白に）" },
+               () => _edit.StretchAutoWhiteBalance ? 2 : _edit.StretchLinked ? 0 : 1,
+               i => { _edit.StretchAutoWhiteBalance = i == 2; _edit.StretchLinked = i == 0; });
         Check("基準画像と同じストレッチの値で表示する（背景の変化が見える）", () => _edit.StretchSameAsReference, v => _edit.StretchSameAsReference = v);
 
         Section("配信用レイアウト（物理ピクセル。配信画面でこの PC の画面が映る範囲に合わせる）");

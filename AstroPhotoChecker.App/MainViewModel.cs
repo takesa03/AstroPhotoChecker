@@ -1,3 +1,4 @@
+using AstroPhotoChecker.Core.Imaging;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
@@ -350,6 +351,93 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     private int _renderVersion;
+
+    // ---- プレビューのストレッチの操作（表示だけ。元画像と判定には影響しない） ----
+
+    public static IReadOnlyList<string> StretchModeNames { get; } = ["オート", "asinh", "線形"];
+
+    public int StretchModeIndex
+    {
+        get => Settings.StretchMode switch { StretchMode.Asinh => 1, StretchMode.Linear => 2, _ => 0 };
+        set
+        {
+            var m = value switch { 1 => StretchMode.Asinh, 2 => StretchMode.Linear, _ => StretchMode.Auto };
+            if (m == Settings.StretchMode) return;
+            Settings.StretchMode = m;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsAutoStretch));
+            RequestRestretch();
+        }
+    }
+
+    public bool IsAutoStretch => Settings.StretchMode == StretchMode.Auto;
+
+    /// <summary>オートの背景の明るさ（0.02〜0.8）。</summary>
+    public double StretchTarget
+    {
+        get => Settings.StretchTarget;
+        set
+        {
+            value = Math.Clamp(Math.Round(value, 3), 0.02, 0.8);
+            if (Math.Abs(value - Settings.StretchTarget) < 1e-9) return;
+            Settings.StretchTarget = value;
+            OnPropertyChanged();
+            RequestRestretch();
+        }
+    }
+
+    /// <summary>色の合わせ方：0 そのまま（RGB 同じ）・1 背景を合わせる（色ごと）・2 オートホワイトバランス。</summary>
+    public static IReadOnlyList<string> ColorModeNames { get; } = ["色そのまま", "背景を合わせる", "オート WB"];
+
+    public int ColorModeIndex
+    {
+        get => Settings.StretchAutoWhiteBalance ? 2 : Settings.StretchLinked ? 0 : 1;
+        set
+        {
+            if (value == ColorModeIndex) return;
+            Settings.StretchAutoWhiteBalance = value == 2;
+            Settings.StretchLinked = value == 0;
+            OnPropertyChanged();
+            RequestRestretch();
+        }
+    }
+
+    [RelayCommand]
+    private void ResetStretch()
+    {
+        StretchTarget = 0.25;
+        StretchModeIndex = 0;
+        ColorModeIndex = 1;
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _restretchTimer;
+
+    /// <summary>スライダーを動かしている間に描き直しが重ならないよう、少し待ってからまとめて描き直す。</summary>
+    private void RequestRestretch()
+    {
+        _restretchTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(150), System.Windows.Threading.DispatcherPriority.Background, async (t, _) =>
+        {
+            ((System.Windows.Threading.DispatcherTimer)t!).Stop();
+            await RestretchShownAsync();
+        }, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        _restretchTimer.Stop();
+        _restretchTimer.Start();
+    }
+
+    private async Task RestretchShownAsync()
+    {
+        try { SettingsStore.SaveApp(Settings); } catch (IOException) { }
+        var shown = Shown;
+        var path = shown?.Analysis?.FilePath;
+        if (shown == null || path == null) return;
+        int version = ++_renderVersion;
+        var monitor = _monitor ?? new FrameMonitor(Settings);
+        var disp = await Task.Run(() => monitor.Restretch(path));
+        if (version != _renderVersion || disp == null) return;
+        var frame = shown with { Bitmap = ToBitmap(disp) };
+        if (ReferenceEquals(shown, _latest)) _latest = frame;
+        Shown = frame;
+    }
 
     private async void ShowHistoryItem(HistoryItem item)
     {

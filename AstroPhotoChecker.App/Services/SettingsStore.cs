@@ -114,6 +114,8 @@ public class AppSettings
     /// <summary>表示用ストレッチ（判定には影響しない）。</summary>
     public StretchMode StretchMode { get; set; } = StretchMode.Auto;
     public bool StretchLinked { get; set; } = false;
+    /// <summary>オートホワイトバランス（背景を灰色に、星の平均を白に。RGB 同じより優先）。</summary>
+    public bool StretchAutoWhiteBalance { get; set; } = false;
     public double StretchTarget { get; set; } = 0.25;
     /// <summary>基準画像と同じストレッチの値で表示する（背景の明るさの違いが見える）。</summary>
     public bool StretchSameAsReference { get; set; } = false;
@@ -124,6 +126,7 @@ public class AppSettings
     {
         Mode = StretchMode,
         Linked = StretchLinked,
+        AutoWhiteBalance = StretchAutoWhiteBalance,
         TargetBackground = StretchTarget,
     };
 }

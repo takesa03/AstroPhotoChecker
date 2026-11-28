@@ -319,4 +319,7 @@ public partial class MainWindow : Window
         Topmost = true;
         Topmost = false;
     }
+
+    /// <summary>ストレッチの操作の上でのクリックは、プレビューの拡大にしない。</summary>
+    private void StretchBar_MouseUp(object sender, System.Windows.Input.MouseButtonEventArgs e) => e.Handled = true;
 }

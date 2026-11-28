@@ -28,6 +28,10 @@ public sealed record StretchSettings
     public StretchMode Mode { get; init; } = StretchMode.Auto;
     /// <summary>true: RGB を同じ値で（色のバランスを保つ）、false: チャンネルごと（色かぶりを取る）。</summary>
     public bool Linked { get; init; } = false;
+    /// <summary>
+    /// オートホワイトバランス：背景を灰色にそろえ、星の平均の色が白になるよう色ごとの強さを合わせる（Linked より優先）。
+    /// </summary>
+    public bool AutoWhiteBalance { get; init; } = false;
     /// <summary>オートで背景をこの明るさ（0〜1）にする。</summary>
     public double TargetBackground { get; init; } = 0.25;
     /// <summary>オートの黒点：中央値 + この値 × MAD（負の値）。</summary>
@@ -81,6 +85,8 @@ public static class Stretch
     public static StretchParams[] ComputeAuto(ImageData img, StretchSettings s)
     {
         var stats = ChannelStats(img);
+        if (s.AutoWhiteBalance && stats.Length == 3 && WhiteBalanceGains(img, stats) is { } gains)
+            return BalancedAuto(stats, gains, s);
         if (s.Linked && stats.Length > 1)
         {
             double med = stats.Average(t => t.Median), mad = stats.Average(t => t.Mad);
@@ -88,6 +94,56 @@ public static class Stretch
             return Enumerable.Repeat(p, stats.Length).ToArray();
         }
         return stats.Select(t => AutoFor(t.Median, t.Mad, s)).ToArray();
+    }
+
+    /// <summary>
+    /// 色ごとの強さ（緑を 1）。明るいが飽和していない画素（星）で、背景を引いた明るさの平均がそろうようにする。
+    /// 星が少なすぎるときは null（背景だけ合わせる方式になる）。
+    /// </summary>
+    public static double[]? WhiteBalanceGains(ImageData img, (double Median, double Mad)[] stats, int maxSamples = 2_000_000)
+    {
+        int n = img.Width * img.Height;
+        int step = Math.Max(1, n / maxSamples);
+        float wl = img.WhiteLevel;
+        var lum = new List<(float L, int I)>(n / step + 1);
+        for (int i = 0; i < n; i += step)
+        {
+            float r = img.Planes[0][i] / wl, g = img.Planes[1][i] / wl, b = img.Planes[2][i] / wl;
+            if (r >= 0.95f || g >= 0.95f || b >= 0.95f || float.IsNaN(r + g + b)) continue;   // 飽和した星は色が白く飛ぶので除く
+            lum.Add(((float)((r - stats[0].Median) + (g - stats[1].Median) + (b - stats[2].Median)), i));
+        }
+        if (lum.Count < 1000) return null;
+        lum.Sort((a, c) => c.L.CompareTo(a.L));
+        int take = Math.Max(50, lum.Count / 200);   // 明るい方から 0.5 %
+        // 背景のノイズより十分明るいものだけ
+        double noise = 1.4826 * (stats[0].Mad + stats[1].Mad + stats[2].Mad);
+        var sum = new double[3];
+        int used = 0;
+        foreach (var (L, i) in lum.Take(take))
+        {
+            if (L < 10 * noise) break;
+            for (int c = 0; c < 3; c++) sum[c] += img.Planes[c][i] / wl - stats[c].Median;
+            used++;
+        }
+        if (used < 30 || sum.Any(v => v <= 0)) return null;
+        return [Math.Clamp(sum[1] / sum[0], 0.25, 4), 1, Math.Clamp(sum[1] / sum[2], 0.25, 4)];
+    }
+
+    /// <summary>
+    /// 色ごとの強さ g で合わせた明るさ u = 緑の背景 + (x − 背景) × g に共通のオートストレッチをかけ、
+    /// それを色ごとの黒点・白点に直す（共通のミッドトーン）。
+    /// </summary>
+    private static StretchParams[] BalancedAuto((double Median, double Mad)[] stats, double[] g, StretchSettings s)
+    {
+        double bRef = stats[1].Median;
+        double mad = Enumerable.Range(0, 3).Average(c => stats[c].Mad * g[c]);
+        var p = AutoFor(bRef, mad, s);
+        double c0 = p.Shadows, range = p.Highlights - p.Shadows;
+        return Enumerable.Range(0, 3).Select(c =>
+        {
+            double sh = stats[c].Median + (c0 - bRef) / g[c];
+            return new StretchParams(sh, p.Midtone, sh + range / g[c]);
+        }).ToArray();
     }
 
     private static StretchParams AutoFor(double median, double mad, StretchSettings s)

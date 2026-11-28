@@ -105,4 +105,31 @@ public class ImagingTests
         Assert.Equal(a.X + 5, b.X, 6);
         Assert.Equal(a.Y - 3, b.Y, 6);
     }
+
+    [Fact]
+    public void AutoWhiteBalance_MakesStarsWhite_AndBackgroundGray()
+    {
+        // 背景 R 0.10・G 0.20・B 0.15、星は R が G の半分・B が G の 0.8 倍の色かぶり
+        int w = 400, h = 300;
+        var rng = new Random(3);
+        var planes = new float[3][];
+        double[] bg = [0.10, 0.20, 0.15], tint = [0.5, 1.0, 0.8];
+        for (int c = 0; c < 3; c++) planes[c] = new float[w * h];
+        for (int i = 0; i < w * h; i++)
+        {
+            bool star = i % 97 == 0;
+            double s = star ? 0.4 : 0;
+            for (int c = 0; c < 3; c++) planes[c][i] = (float)((bg[c] + s * tint[c] + (rng.NextDouble() - 0.5) * 0.004) * 65535);
+        }
+        var img = new ImageData(w, h, planes, 65535);
+        var ps = Stretch.Resolve(img, new StretchSettings { AutoWhiteBalance = true });
+        double Show(int c, double v) => Stretch.Apply(v, ps[c], StretchMode.Auto, 200);
+        // 背景はどの色も同じ明るさに
+        Assert.Equal(Show(1, bg[1]), Show(0, bg[0]), 2);
+        Assert.Equal(Show(1, bg[1]), Show(2, bg[2]), 2);
+        // 星（背景 + 星の明るさ）も同じ明るさに
+        double sr = Show(0, bg[0] + 0.1 * tint[0]), sg = Show(1, bg[1] + 0.1 * tint[1]), sb = Show(2, bg[2] + 0.1 * tint[2]);
+        Assert.Equal(sg, sr, 2);
+        Assert.Equal(sg, sb, 2);
+    }
 }

@@ -45,7 +45,7 @@ SharpCap Pro（現在 4.1 を使用中）には、星像の計測やフレーム
 | **StellaShot3** | 出力形式（FITS/RAW）とヘッダーの項目を実データで確認してから対応する。項目名が違う場合に備えて、ヘッダー項目の対応表（`header_map.json`、撮影ソフトごと）で吸収できるようにする |
 | **SharpCap** | FITS ヘッダーと `.CameraSettings.txt` を読めるようにしておく（優先度は低い） |
 
-- 撮影ソフトとの連携（今後）は、SharpCap の API ではなく **NINA の Advanced API プラグイン**（HTTP/WebSocket）を第一候補にする。撮影完了のイベントを受けて判定したり、警告時に通知したりできるか調べる。
+- 撮影ソフトとの連携（今後）は、SharpCap の API ではなく **NINA の Advanced API プラグイン**（HTTP/WebSocket）を第一候補にする。調査の結果は §10 の「N.I.N.A 連携の調査」。
 - 撮影ソフトの自動判定：ヘッダーの `SWCREATE` などで、どの撮影ソフトのファイルかを判定し、対応表を切り替える。
 
 **最初の作業**：N.I.N.A と StellaShot3 で撮った実際のライトフレーム（できれば Session Metadata の出力も）を数セッション分用意し、ヘッダーの項目を確認する。SharpCap で撮った実際のライトフレーム（FITS と `.CameraSettings.txt`）を数セッション分用意し、ヘッダーの項目を確認する。P1 で SharpCap の FWHM 表示と、こちらの計測値を突き合わせる。
@@ -471,6 +471,35 @@ P7 完了（2026-11-28）。アノテーション。
 - 実データ（D:\Photo の 4 機種）：α7S ARW（3.90"/px）、EOS 40D CR2（11.4"/px）、EOS 7D CR2（0.90"/px）、X-T1 RAF（2.22"/px、実効 445 mm）で解けた。1 枚 0.7〜1.2 秒。
 
 ---
+
+### N.I.N.A 連携の調査（2026-11-29）
+Advanced API プラグイン（christian-photo/ninaAPI）。調べた資料：OpenAPI 仕様（v2、プラグイン 2.2.15）、GitHub の wiki（Websocket-V2：2.2.13.0、Websocket-V3：2026-06 更新）。
+
+**できること**
+- WebSocket（v2：`ws://<NINA の PC>:1888/v2/socket`）で N.I.N.A のイベントを受け取れる。
+  - `IMAGE-SAVE`：保存した画像の情報（Filename・Date・ExposureTime・Filter・Gain・Offset・Temperature・CameraName・TelescopeName・FocalLength・Stars・HFR・HFRStDev・Mean・Median・RmsText など）。2.1 以降はライト以外（DARK・FLAT・BIAS・SNAPSHOT）でも出る。
+  - ガイド：`GUIDER-START`・`GUIDER-STOP`・`GUIDER-DITHER`。架台：`MOUNT-BEFORE-FLIP`・`MOUNT-AFTER-FLIP`。ピント：`AUTOFOCUS-STARTING`・`AUTOFOCUS-FINISHED`。シーケンス：`SEQUENCE-STARTING`・`SEQUENCE-FINISHED`・`SEQUENCE-ENTITY-FAILED`。フィルター：`FILTERWHEEL-CHANGED`。ほかにドーム・安全モニター・`ERROR-AF`・`ERROR-PLATESOLVE` など。
+- REST（`http://<NINA の PC>:1888/v2/api`）
+  - `/image-history`（imageType で LIGHT などに絞れる。ImageType・HFR・Stars・RmsText など）
+  - `/equipment/guider/info`（RMSError：RA・Dec・Total の px と″）、`/equipment/guider/graph`（直近のガイドの記録）
+  - `/sequence/state`・`/sequence/stop`・`/sequence/start`、`/equipment/guider/stop`・`start`、`/equipment/camera/abort-exposure`
+- 認証：Basic 認証（有効にしたとき）。v3 は SSL（pfx の証明書）にも対応。
+- v3 は URL（`/v3/ws/events`）とイベント名（`ImageSaved`・`GuidingStarted`・`Dither` など）が変わり、チャンネルの購読がある。
+
+**分からないこと（N.I.N.A の PC で確かめる）**
+- 他の PC から接続できるか（待ち受けのアドレス・Windows のファイアウォール）。このアプリは N.I.N.A と別の PC で動かすので必須。
+- 入っているプラグインの版（v2 と v3 のどちらを使うか）。
+- IMAGE-SAVE の Filename がフルパスか名前だけか（N.I.N.A の PC のパスなので、こちらの共有フォルダの名前に読み替える必要がある）。
+
+**方針（案）**
+1. 監視の主はこれまでどおりフォルダ（N.I.N.A が無くても動く）。API はあれば使う補助。設定で「N.I.N.A に接続する」（PC 名・ポート・Basic 認証）を選べるようにし、既定はオフ。パスワードは設定ファイルに平文で置かず、Windows の資格情報（DPAPI）で保存する。
+2. まず読むだけ（撮影には何もしない）：
+   - IMAGE-SAVE を受けたらすぐにそのファイルを判定する（フォルダの確認の間隔を待たない）。
+   - ディザー・ガイド停止・子午線反転・オートフォーカスの時刻を記録し、判定に使う：ディザー直後の位置の跳び・ガイド停止中の流れは理由に書く。オートフォーカスの後は FWHM の基準を見直す。子午線反転は PIERSIDE が無くても分かる。
+   - ガイドの RMS（″）をグラフと状態の欄に出す。N.I.N.A の HFR・星数と、このアプリの計測を並べて記録する。
+   - シーケンスの開始・終了でセッションを区切る。
+3. 撮影の操作（シーケンスの停止など）は、誤って止めると撮影を失うので、別の段階として、ユーザーの確認のうえで決める（既定オフ・警告が N 枚続いたら、など）。
+4. まず v2 に合わせ、イベント名の違いは対応表で吸収して v3 にも広げる。
 
 ## 11. リスクと対策
 

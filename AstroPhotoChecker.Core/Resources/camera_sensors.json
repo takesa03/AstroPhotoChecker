@@ -10,6 +10,7 @@
     { "model": "Sony ILCE-7SM2",    "widthMm": 35.6, "heightMm": 23.8, "pitchUm": 8.4,  "pixels": "4240x2832" },
     { "model": "Sony ZV-E10",       "widthMm": 23.5, "heightMm": 15.6, "pitchUm": 3.9,  "pixels": "6000x4000" },
     { "model": "Fujifilm X-T1",     "widthMm": 23.6, "heightMm": 15.6, "pitchUm": 4.8,  "pixels": "4896x3264" },
-    { "model": "SVBONY SC571CC",    "widthMm": 23.4, "heightMm": 15.7, "pitchUm": 3.76, "pixels": "6224x4168" }
+    { "model": "SVBONY SC571CC",    "widthMm": 23.4, "heightMm": 15.7, "pitchUm": 3.76, "pixels": "6224x4168" },
+    { "model": "SVBONY SV405CC",    "widthMm": 19.2, "heightMm": 13.1, "pitchUm": 4.63, "pixels": "4144x2822" }
   ]
 }

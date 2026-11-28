@@ -60,7 +60,7 @@ public sealed class FrameMonitor : IDisposable
         _settings = settings;
         var map = HeaderMap.LoadWithOverride(AppPaths.HeaderMapFile);
         AstroPhotoChecker.Core.Imaging.RawLoader.Sensors = CameraSensors.Load(AppPaths.CameraSensorsFile);
-        _analyzer = new FrameAnalyzer(captureReader: new CaptureInfoReader(map));
+        _analyzer = new FrameAnalyzer(captureReader: new CaptureInfoReader(map, settings.FileNamePattern));
         _evaluator = new FrameEvaluator(settings.Thresholds);
         _extensions = new HashSet<string>(
             settings.Extensions.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -183,7 +183,7 @@ public sealed class FrameMonitor : IDisposable
             if (_settings.ProcessExistingFiles && existing.Count > 0)
             {
                 Message?.Invoke($"フォルダ内の {existing.Count} 枚を撮影時刻の順に判定します");
-                var reader = new CaptureInfoReader(HeaderMap.LoadWithOverride(AppPaths.HeaderMapFile));
+                var reader = new CaptureInfoReader(HeaderMap.LoadWithOverride(AppPaths.HeaderMapFile), _settings.FileNamePattern);
                 var ordered = existing
                     .Select(p => { try { return (p, t: reader.ReadFromFile(p).ObservationTimeUtc); } catch (Exception) { return (p, t: File.GetLastWriteTimeUtc(p)); } })
                     .OrderBy(x => x.t).Select(x => x.p);

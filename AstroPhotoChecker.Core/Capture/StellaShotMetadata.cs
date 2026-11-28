@@ -35,6 +35,19 @@ public static class StellaShotMetadata
         }
     }
 
+    /// <summary>
+    /// 画像のヘッダーに、撮影情報のファイル（あれば）の項目のうちヘッダーに無いものを足す。
+    /// StellaShot の FITS には焦点距離・座標・フレームの種類が無いので、ここから補う。
+    /// </summary>
+    public static FitsHeader MergeInto(FitsHeader h, string imagePath)
+    {
+        var ss = Read(imagePath, h.GetInt("NAXIS1") ?? 0);
+        if (ss == null) return h;
+        foreach (var c in ss.Cards)
+            if (!h.Contains(c.Key)) h.Add(c);
+        return h;
+    }
+
     /// <summary>"2023-09-13T21:16:45+0900" のような時刻（時差にコロンが無い）を読む。</summary>
     internal static DateTimeOffset? ParseCreated(string? s)
     {
@@ -77,8 +90,11 @@ public static class StellaShotMetadata
         var target = Num(Get(root, "context", "sensor_target_temperature"));
         if (!(temp == 0 && (target ?? 0) == 0)) { N("CCD-TEMP", temp); N("SET-TEMP", target); }
 
-        if (ParseCreated(Str(Get(root, "context", "created_at"))) is { } dto)
+        // created_at は保存した時刻（露出の終わり）。FITS の UT と比べて露出時間ぶん後だった（SV405CC、150 秒）ので、
+        // 露出時間を引いて露出の開始にする
+        if (ParseCreated(Str(Get(root, "context", "created_at"))) is { } saved)
         {
+            var dto = saved.AddSeconds(-(Num(Get(root, "context", "exposure", "value")) ?? 0));
             S("DATE-OBS", dto.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss", inv));
             S("DATE-LOC", dto.DateTime.ToString("yyyy-MM-ddTHH:mm:ss", inv));
         }

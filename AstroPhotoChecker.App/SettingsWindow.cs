@@ -67,6 +67,7 @@ public sealed class SettingsWindow : Window
         Check("監視開始時に既存のフレームも判定する", () => _edit.ProcessExistingFiles, v => _edit.ProcessExistingFiles = v);
         Number("フォルダを確認する間隔（秒）", () => _edit.PollSeconds, v => _edit.PollSeconds = Math.Max(1, (int)v));
         Text("判定する拡張子（; 区切り）", () => _edit.Extensions, v => _edit.Extensions = v);
+        Text("ファイル名の日時のパターン（正規表現。空なら N.I.N.A・StellaShot の既定）", () => _edit.FileNamePattern, v => _edit.FileNamePattern = v);
         Check("判定結果を撮影フォルダに記録する（frames.jsonl）", () => _edit.WriteJournal, v => _edit.WriteJournal = v);
         Check("起動時に監視を開始する", () => _edit.AutoStart, v => _edit.AutoStart = v);
 

@@ -48,10 +48,11 @@ public sealed class CaptureInfoReader
         }
 
         // 撮影時刻：DATE-OBS → MJD-OBS → ファイル名 → ファイルの更新日時
-        var fileNameTime = _fileNameTime.Parse(path);
+        var fnParsed = _fileNameTime.ParseWithPrecision(path);
+        DateTime? fileNameTime = fnParsed?.Time;
         DateTime utc;
         TimeSource src;
-        if (ParseUtc(Str("DateObsUtc")) is { } d) { utc = d; src = TimeSource.HeaderDateObs; }
+        if (ParseUtc(DateWithTime(h, Str("DateObsUtc"))) is { } d) { utc = d; src = TimeSource.HeaderDateObs; }
         else if (Num("MjdObs") is { } mjd) { utc = FromMjd(mjd); src = TimeSource.HeaderMjd; }
         else if (fileNameTime is { } fnt) { utc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(fnt, DateTimeKind.Unspecified), _localZone); src = TimeSource.FileName; }
         else { utc = File.GetLastWriteTimeUtc(path); src = TimeSource.FileModified; }
@@ -66,6 +67,9 @@ public sealed class CaptureInfoReader
             // ファイル名は現地時刻。ヘッダーに現地時刻があればそれと、無ければ UTC を現地時刻に直して比べる
             var headerLocal = local ?? TimeZoneInfo.ConvertTimeFromUtc(utc, _localZone);
             diff = (f - headerLocal).TotalSeconds;
+            // 分までのファイル名（StellaShot）は、その 1 分の間に入っていればずれなしとする
+            int prec = fnParsed?.PrecisionSec ?? 1;
+            if (prec > 1) diff = diff > 0 ? diff : diff <= -prec ? diff + prec : 0;
         }
 
         var lat = Num("SiteLatDeg") ?? Angles.ParseDecDeg(Str("SiteLatDeg"));
@@ -133,6 +137,17 @@ public sealed class CaptureInfoReader
             Width = h.GetInt("NAXIS1"),
             Height = h.GetInt("NAXIS2"),
         };
+    }
+
+    /// <summary>
+    /// DATE-OBS が日付だけ（"2024-02-02"）のとき、時刻のキー（TIME-OBS・UT）と合わせる（StellaShot の FITS）。
+    /// </summary>
+    internal static string? DateWithTime(FitsHeader h, string? date)
+    {
+        if (date == null || date.Trim().Length != 10) return date;
+        foreach (var k in new[] { "TIME-OBS", "UT", "UTSTART", "TIME" })
+            if (h.GetString(k)?.Trim() is { Length: >= 5 } t && t.Contains(':')) return $"{date.Trim()}T{t}";
+        return date;
     }
 
     internal static DateTime? ParseUtc(string? s)

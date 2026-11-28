@@ -41,6 +41,12 @@ public class AppSettings
     public bool ProcessExistingFiles { get; set; } = true;
     /// <summary>フォルダを見に行く間隔（秒）。ネットワーク越しでは変更通知が抜けやすいので、こちらが主。</summary>
     public int PollSeconds { get; set; } = 3;
+    /// <summary>
+    /// ファイル名の日時のパターン（正規表現。名前付きグループ y または yy・M・d・h・m・s）。
+    /// 空なら N.I.N.A（yyyy-MM-dd_HH-mm-ss）と StellaShot（yyMMdd_HHmm_）の既定の形を試す。
+    /// 撮影時刻はヘッダーを優先し、ファイル名は照合と予備にだけ使う。
+    /// </summary>
+    public string FileNamePattern { get; set; } = "";
     /// <summary>判定結果を撮影フォルダの AstroPhotoChecker.frames.jsonl に記録する。</summary>
     public bool WriteJournal { get; set; } = true;
 

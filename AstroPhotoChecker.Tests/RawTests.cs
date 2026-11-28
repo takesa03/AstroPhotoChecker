@@ -23,7 +23,7 @@ public class RawTests
         Assert.NotNull(h);
         var c = new CaptureInfoReader().Read(img, h!);
         Assert.Equal(30, c.ExposureSec);
-        Assert.Equal(new DateTime(2023, 9, 13, 12, 16, 45, DateTimeKind.Utc), c.ObservationTimeUtc);
+        Assert.Equal(new DateTime(2023, 9, 13, 12, 16, 15, DateTimeKind.Utc), c.ObservationTimeUtc);   // 保存の 30 秒前
         Assert.Equal(448, c.FocalLengthMm);
         Assert.Equal(23.8, c.SensorHeightMm);
         Assert.Equal(2 * Math.Atan(23.8 / 2 / 448) * 180 / Math.PI, c.FieldHeightDeg!.Value, 6);
@@ -106,5 +106,42 @@ public class RawTests
         var c = new CaptureInfoReader().Read("x.fits", h);
         Assert.Equal(3.76, c.PixelSizeXUm);
         Assert.Equal(15.7, c.SensorHeightMm);
+    }
+
+    [Fact]
+    public void DateOnly_IsCombinedWithUt()
+    {
+        var h = new FitsHeader();
+        h.Add(new HeaderCard("DATE-OBS", "2024-02-02", null, true));
+        h.Add(new HeaderCard("UT", "13:02:36.000", null, true));
+        var c = new CaptureInfoReader().Read("x.fts", h);
+        Assert.Equal(new DateTime(2024, 2, 2, 13, 2, 36, DateTimeKind.Utc), c.ObservationTimeUtc);
+    }
+
+    [Fact]
+    public void FileName_StellaShotStyle_IsParsed()
+    {
+        Assert.Equal(new DateTime(2024, 2, 2, 22, 2, 0), new FileNameTime().Parse("240202_2202_IC443__Gain300_150s_448mm-01.fts"));
+        Assert.Equal(new DateTime(2026, 11, 1, 1, 48, 34), new FileNameTime().Parse("2026-11-01_01-48-34_SC571CC_0000.fits"));
+    }
+
+    [Fact]
+    public void Fits_WithStellaShotSidecar_GetsFocalLengthAndType()
+    {
+        using var d = new TempDir();
+        var f = d.File("240202_2202_IC443-01.fts");
+        AstroPhotoChecker.Core.Synthetic.FitsWriter.Write16(f, new ImageData(8, 8, [new float[64]], 65535));
+        File.WriteAllText(d.File("240202_2202_IC443-01.metadata.json"), """{"context":{"frame":"Light","exposure":{"value":150}},"center":{"RA":94.26,"Dec":22.57,"object_id":"deepskyobject.IC443"},"equipment":{"focal_length":448}}""");
+        var c = new CaptureInfoReader().ReadFromFile(f);
+        Assert.Equal(448, c.FocalLengthMm);
+        Assert.Equal("LIGHT", c.ImageType);
+        Assert.Equal("IC443", c.Object);
+    }
+
+    [Fact]
+    public void FileName_CustomPattern_AndInvalidPatternFallsBack()
+    {
+        Assert.Equal(new DateTime(2024, 2, 2, 22, 2, 5), new FileNameTime(@"IC443_(?<y>\d{4})(?<M>\d{2})(?<d>\d{2})-(?<h>\d{2})(?<m>\d{2})(?<s>\d{2})").Parse("IC443_20240202-220205.fts"));
+        Assert.Equal(new DateTime(2026, 11, 1, 1, 48, 34), new FileNameTime("(unclosed").Parse("2026-11-01_01-48-34_x.fits"));
     }
 }

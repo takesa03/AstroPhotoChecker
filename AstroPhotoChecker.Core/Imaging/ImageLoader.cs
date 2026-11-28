@@ -1,3 +1,4 @@
+using AstroPhotoChecker.Core.Capture;
 using OpenCvSharp;
 
 namespace AstroPhotoChecker.Core.Imaging;
@@ -54,12 +55,12 @@ public static class ImageLoader
             case ImageFormat.Fits:
             {
                 var (img, h) = FitsReader.Read(bytes, path);
-                return new LoadedImage(path, fmt, img, h);
+                return new LoadedImage(path, fmt, img, StellaShotMetadata.MergeInto(h, path));
             }
             case ImageFormat.Xisf:
             {
                 var (img, h) = XisfReader.Read(bytes, path);
-                return new LoadedImage(path, fmt, img, h);
+                return new LoadedImage(path, fmt, img, StellaShotMetadata.MergeInto(h, path));
             }
             case ImageFormat.Raw:
             {
@@ -76,8 +77,8 @@ public static class ImageLoader
     /// <summary>ヘッダーだけを読む（一覧の作成用。画素は読まない）。TIFF などは空のヘッダー。</summary>
     public static FitsHeader ReadHeader(string path) => DetectFormat(path) switch
     {
-        ImageFormat.Fits => FitsReader.ReadHeader(path),
-        ImageFormat.Xisf => XisfReader.ReadHeader(path),
+        ImageFormat.Fits => StellaShotMetadata.MergeInto(FitsReader.ReadHeader(path), path),
+        ImageFormat.Xisf => StellaShotMetadata.MergeInto(XisfReader.ReadHeader(path), path),
         ImageFormat.Raw => RawLoader.ReadHeader(path),
         _ => new FitsHeader(),
     };

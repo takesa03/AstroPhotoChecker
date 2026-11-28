@@ -40,6 +40,13 @@ public sealed class FrameMonitor : IDisposable
     private string _folder = "";
     private bool _connected = true;
     private StretchParams[]? _referenceStretch;
+    private AstroPhotoChecker.Core.Nina.NinaClient? _nina;
+    private readonly AstroPhotoChecker.Core.Nina.NinaEventLog _ninaLog = new();
+
+    /// <summary>N.I.N.A との接続の状態（つながっているか、説明）。</summary>
+    public event Action<bool, string>? NinaConnectionChanged;
+    /// <summary>N.I.N.A のイベントのうち画面に出すもの（説明つき）。</summary>
+    public event Action<AstroPhotoChecker.Core.Nina.NinaEvent, string>? NinaEventReceived;
 
     public event Action<FrameResult>? FrameProcessed;
     /// <summary>プレートソルブが終わった（成功・失敗とも）。</summary>
@@ -100,11 +107,52 @@ public sealed class FrameMonitor : IDisposable
 
         _ = Task.Run(() => InitialScanAsync(token), token);
         _ = Task.Run(() => WorkerLoopAsync(token), token);
+        StartNina(token);
+    }
+
+    /// <summary>N.I.N.A の Advanced API につなぐ（設定でオンのとき。読むだけ）。</summary>
+    private void StartNina(CancellationToken token)
+    {
+        if (!_settings.NinaEnabled || string.IsNullOrWhiteSpace(_settings.NinaHost)) return;
+        _nina = new AstroPhotoChecker.Core.Nina.NinaClient(_settings.NinaHost, _settings.NinaPort);
+        _nina.ConnectionChanged += (ok, msg) => { NinaConnectionChanged?.Invoke(ok, msg); Message?.Invoke(msg); };
+        _nina.EventReceived += ev =>
+        {
+            _ninaLog.Add(ev);
+            if (ev.Image is { } img)
+            {
+                // 保存の知らせを受けたら、確認の間隔を待たずにすぐ判定する（ファイル名だけなので監視フォルダの中で探す）
+                if (img.IsLight) _ = Task.Run(() => EnqueueByNameAsync(img.FileName, token), token);
+            }
+            else if (AstroPhotoChecker.Core.Nina.NinaEvents.Describe(ev.Name) is { } text)
+            {
+                NinaEventReceived?.Invoke(ev, text);
+            }
+        };
+        _nina.Start();
+    }
+
+    private async Task EnqueueByNameAsync(string fileName, CancellationToken token)
+    {
+        // 共有フォルダでは少し遅れて見えることがあるので何度か探す（見つからなければいつもの確認に任せる）
+        for (int i = 0; i < 10 && !token.IsCancellationRequested; i++)
+        {
+            try
+            {
+                var opt = _settings.Recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+                var hit = Directory.EnumerateFiles(_folder, fileName, opt).FirstOrDefault(IsTarget);
+                if (hit != null) { Enqueue(hit, false); return; }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { await Task.Delay(1000, token); } catch (OperationCanceledException) { return; }
+        }
     }
 
     public void Stop()
     {
         _cts?.Cancel();
+        _nina?.Dispose();
+        _nina = null;
         _watcher?.Dispose();
         _watcher = null;
         _cts = null;
@@ -275,12 +323,25 @@ public sealed class FrameMonitor : IDisposable
             if (_settings.StretchSameAsReference) fixedStretch = _referenceStretch;
         }
 
+        // N.I.N.A の情報（HFR・星数・ガイドの RMS と、露出中のディザー・子午線反転など）
+        Dictionary<string, double?>? ninaMetrics = null;
+        if (_nina != null)
+        {
+            // 保存の知らせより先にファイルが見えることがあるので少し待つ
+            for (int i = 0; i < 6 && _ninaLog.ImageOf(path) == null && _nina.IsConnected; i++) Thread.Sleep(500);
+            ninaMetrics = _ninaLog.MetricsFor(path, a.Capture.ObservationTimeUtc, a.Capture.ExposureSec ?? 0);
+            var notes = _ninaLog.During(a.Capture.ObservationTimeUtc, a.Capture.ExposureSec ?? 0)
+                                .Select(e => AstroPhotoChecker.Core.Nina.NinaEvents.Describe(e.Name)).Distinct().ToList();
+            if (notes.Count > 0 && r.Level != CheckLevel.Normal)
+                r = r with { Reasons = [.. r.Reasons, $"N.I.N.A：露出中に{string.Join("・", notes)}"] };
+        }
+
         var display = RenderDisplay(loaded.Image, fixedStretch);
         if (r.IsReference) lock (_gate) _referenceStretch = display.Params;
 
         if (_journal != null)
         {
-            try { _journal.Append(_journal.CreateRecord(a, r)); }
+            try { _journal.Append(_journal.CreateRecord(a, r, extraMetrics: ninaMetrics)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 Message?.Invoke($"記録を書き込めません: {e.Message}");

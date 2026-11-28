@@ -71,6 +71,11 @@ public sealed class SettingsWindow : Window
         Check("判定結果を撮影フォルダに記録する（frames.jsonl）", () => _edit.WriteJournal, v => _edit.WriteJournal = v);
         Check("起動時に監視を開始する", () => _edit.AutoStart, v => _edit.AutoStart = v);
 
+        Section("N.I.N.A との連携（Advanced API プラグイン。読むだけで撮影には何もしません）");
+        Check("N.I.N.A に接続する", () => _edit.NinaEnabled, v => _edit.NinaEnabled = v);
+        Text("N.I.N.A の PC の名前か IP アドレス", () => _edit.NinaHost, v => _edit.NinaHost = v.Trim());
+        Number("ポート", () => _edit.NinaPort, v => _edit.NinaPort = Math.Clamp((int)v, 1, 65535));
+
         Section("プレートソルブ（ASTAP。結果は一時フォルダに出力し、撮影フォルダには書きません）");
         Check("プレートソルブする", () => _edit.SolveEnabled, v => _edit.SolveEnabled = v);
         Text("ASTAP（astap_cli.exe）の場所", () => _edit.AstapPath, v => _edit.AstapPath = v);

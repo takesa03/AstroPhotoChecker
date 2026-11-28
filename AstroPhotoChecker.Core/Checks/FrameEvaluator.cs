@@ -108,7 +108,7 @@ public sealed record EvaluationResult
     /// <summary>総合スコア（0〜100、基準フレームが 100）。</summary>
     public double Score { get; init; } = double.NaN;
     /// <summary>理由の分類（<see cref="ReasonCategory"/>）。退避するときのサブフォルダ名に使う。</summary>
-    public IReadOnlyList<string> Categories => Reasons.Where(x => x != "基準フレーム" && !x.StartsWith("基準を") && !x.StartsWith("撮影の再開") && x != "子午線反転後")
+    public IReadOnlyList<string> Categories => Reasons.Where(x => x != "基準フレーム" && !x.StartsWith("N.I.N.A：") && !x.StartsWith("基準を") && !x.StartsWith("撮影の再開") && x != "子午線反転後")
         .Select(ReasonCategory.Of).Distinct().ToList();
     /// <summary>除外を勧めるか（警告のとき）。</summary>
     public bool RecommendReject => Level == CheckLevel.Warning;

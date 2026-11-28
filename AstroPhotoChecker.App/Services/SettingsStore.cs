@@ -50,6 +50,12 @@ public class AppSettings
     /// <summary>判定結果を撮影フォルダの AstroPhotoChecker.frames.jsonl に記録する。</summary>
     public bool WriteJournal { get; set; } = true;
 
+    /// <summary>N.I.N.A の Advanced API プラグインにつなぐ（読むだけ。保存の知らせですぐ判定し、ディザーなどを記録する）。</summary>
+    public bool NinaEnabled { get; set; } = false;
+    /// <summary>N.I.N.A の PC の名前か IP アドレス。</summary>
+    public string NinaHost { get; set; } = "";
+    public int NinaPort { get; set; } = 1888;
+
     /// <summary>ASTAP でプレートソルブする（基準フレームと N 枚ごと）。</summary>
     public bool SolveEnabled { get; set; } = true;
     public string AstapPath { get; set; } = AstroPhotoChecker.Astrometry.AstapSolver.DefaultPath;

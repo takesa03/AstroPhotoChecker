@@ -41,6 +41,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     // 状態バナー
     [ObservableProperty] private CheckLevel? statusLevel;
     [ObservableProperty] private string statusTitle = "待機中";
+    /// <summary>N.I.N.A との連携の状態（下段に小さく出す。連携していなければ空）。</summary>
+    [ObservableProperty] private string ninaStatus = "";
+    [ObservableProperty] private string ninaDetail = "";
     [ObservableProperty] private string statusReason = "撮影フォルダを指定して「監視開始」を押してください";
     [ObservableProperty] private bool alarmActive;
     [ObservableProperty] private string statusMessage = "";
@@ -122,6 +125,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (!ok) SetBanner(CheckLevel.Caution, "データ待ち（接続なし）", "撮影フォルダに接続できません。復帰したら続きから処理します");
         });
         _monitor.QueueLengthChanged += n => Ui(() => QueueLength = n);
+        NinaStatus = Settings.NinaEnabled ? "N.I.N.A 接続中…" : "";
+        _monitor.NinaConnectionChanged += (ok, msg) => Ui(() => { NinaStatus = ok ? "N.I.N.A ●" : "N.I.N.A ×"; NinaDetail = msg; });
+        _monitor.NinaEventReceived += (ev, text) => Ui(() =>
+        {
+            NinaDetail = $"{Jst.Now:HH:mm:ss} {text}";
+            StatusMessage = $"{Jst.Now:HH:mm:ss} N.I.N.A：{text}";
+        });
         _monitor.FrameSolved += (path, res) => Ui(() => OnSolved(path, res));
         _monitor.Start(folder);
         _lastFolder = _monitor.Folder;

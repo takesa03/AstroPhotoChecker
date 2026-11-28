@@ -507,6 +507,16 @@ Advanced API プラグイン（christian-photo/ninaAPI）。調べた資料：Op
   - `ImageType`（SNAPSHOT など。v2 の資料には無いが実際は入っている）・`Date`（"2026-11-29T01:44:18.86+09:00"、時差つき。ファイル名の時刻 01:44:17 より露出時間ほど後なので、露出の終わりか保存の時刻）・ExposureTime・Filter・Gain・Offset・Temperature（無ければ "NaN" の文字列）・CameraName・TelescopeName・FocalLength・Stars・HFR・HFRStDev・RmsText（"Tot: 0.00 (0.00\")"）・Mean・Median・Min・Max・StDev・IsBayered。
   - 1 枚ごとに IMAGE-PREPARED（表示用）→ IMAGE-SAVE の順に届く。
 
+**実装（読むだけの連携、2026-11-29）**
+- Core/Nina：`NinaEvents`（v2 のメッセージの読み取り、IMAGE-SAVE の項目、RmsText "Tot: x (y")" の読み取り）、`NinaEventLog`（受け取ったイベントの記録、露出中のイベントの抽出、記録に加える数値）、`NinaClient`（WebSocket、切れたら 15 秒ごとにつなぎ直す）。
+- アプリ：設定の「N.I.N.A との連携」（接続する・PC 名か IP アドレス・ポート、既定オフ）。
+  - IMAGE-SAVE（ライト）を受けたら、監視フォルダ（サブフォルダを含む）で同じ名前のファイルを探してすぐ判定に回す（最大 10 秒探し、見つからなければいつもの確認に任せる）。
+  - 記録に `nina.stars`・`nina.hfrPx`・`nina.rmsTotalPx`・`nina.rmsTotalArcsec`、露出中のイベントの数 `nina.dither`・`nina.guiderStop`・`nina.flip`・`nina.autofocus` を加える。
+  - 注意・警告のフレームで露出中にディザー・ガイド停止・子午線反転・オートフォーカスがあれば、理由に「N.I.N.A：露出中にディザー」などを添える（理由の分類には数えない）。
+  - 下段に接続の状態（N.I.N.A ●／×）と最後のイベントを出す。
+- イベントの時刻はこのアプリの PC で受け取った時刻なので、PC どうしの時計がずれていると露出中の判定が外れる（前後 5 秒の余裕）。
+- 未確認：実際の撮影（ライト・ガイドあり）での動作。撮影の操作（シーケンスの停止など）は未実装。
+
 ## 11. リスクと対策
 
 | リスク | 対策 |

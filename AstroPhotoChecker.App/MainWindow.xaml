@@ -49,6 +49,8 @@
                        TextTrimming="CharacterEllipsis" ToolTip="{Binding StatusMessage}"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{StaticResource TextSecondaryBrush}"
+                           Text="{Binding NinaStatus}" ToolTip="{Binding NinaDetail}"/>
+                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Foreground="{StaticResource TextSecondaryBrush}"
                            Text="{Binding QueueLength, StringFormat=待ち {0} 枚}"/>
                 <Button x:Name="UseLatestButton" Content="最新を基準にする" Padding="10,4" Margin="0,0,6,0" Command="{Binding UseLatestAsReferenceCommand}"/>
                 <Button x:Name="ExportButton" Content="書き出し..." Padding="10,4" Margin="0,0,6,0" Click="Export_Click"

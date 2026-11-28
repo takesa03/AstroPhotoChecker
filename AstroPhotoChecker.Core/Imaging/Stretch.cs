@@ -38,6 +38,22 @@ public sealed record StretchSettings
     public double ShadowsClipSigma { get; init; } = -2.8;
     /// <summary>asinh の強さ。</summary>
     public double AsinhStretch { get; init; } = 200;
+    /// <summary>線形のときの倍率（黒点を引いたあと、この倍率で明るくする）。</summary>
+    public double LinearGain { get; init; } = 1;
+
+    /// <summary>
+    /// 「明るさ」（0.02〜0.8、既定 0.25）から、方式ごとの値を決める。
+    /// オート：背景の明るさそのもの。asinh：強さ 200 × 10^((明るさ − 0.25) × 6)。線形：倍率 4 × 10^((明るさ − 0.25) × 3)（0.02 で約 0.8 倍、0.6 で約 45 倍）。
+    /// </summary>
+    public static StretchSettings FromBrightness(StretchMode mode, double brightness, bool linked, bool autoWhiteBalance) => new()
+    {
+        Mode = mode,
+        Linked = linked,
+        AutoWhiteBalance = autoWhiteBalance,
+        TargetBackground = brightness,
+        AsinhStretch = 200 * Math.Pow(10, (brightness - 0.25) * 6),
+        LinearGain = 4 * Math.Pow(10, (brightness - 0.25) * 3),
+    };
     /// <summary>手動のときの値（全チャンネル共通）。</summary>
     public StretchParams Manual { get; init; } = StretchParams.Identity;
 }
@@ -164,18 +180,20 @@ public static class Stretch
         StretchMode.Auto => ComputeAuto(img, s),
         StretchMode.Manual => Enumerable.Repeat(s.Manual, img.Channels).ToArray(),
         StretchMode.Asinh => ComputeAuto(img, s with { TargetBackground = 0.5 }).Select(p => p with { Midtone = 0.5 }).ToArray(),
+        // 線形：黒点と色の合わせ方（背景・オート WB）はオートと同じ値を使い、ミッドトーンは使わない（倍率だけ）
+        StretchMode.Linear => ComputeAuto(img, s).Select(p => p with { Midtone = 0.5 }).ToArray(),
         _ => Enumerable.Repeat(StretchParams.Identity, img.Channels).ToArray(),
     };
 
     /// <summary>1つの値（正規化済み）を表示用の 0〜1 に変換する。</summary>
-    public static double Apply(double x, StretchParams p, StretchMode mode, double asinhStretch)
+    public static double Apply(double x, StretchParams p, StretchMode mode, double asinhStretch, double linearGain = 1)
     {
         double range = p.Highlights - p.Shadows;
         double t = range > 0 ? Math.Clamp((x - p.Shadows) / range, 0, 1) : 0;
         return mode switch
         {
             StretchMode.Asinh => Math.Asinh(asinhStretch * t) / Math.Asinh(asinhStretch),
-            StretchMode.Linear => Math.Clamp(x, 0, 1),
+            StretchMode.Linear => Math.Clamp(t * linearGain, 0, 1),
             _ => Mtf(p.Midtone, t),
         };
     }
@@ -193,7 +211,7 @@ public static class Stretch
         {
             var lut = new byte[LutSize + 1];
             for (int i = 0; i <= LutSize; i++)
-                lut[i] = (byte)Math.Round(255 * Apply((double)i / LutSize, ps[Math.Min(c, ps.Length - 1)], s.Mode, s.AsinhStretch));
+                lut[i] = (byte)Math.Round(255 * Apply((double)i / LutSize, ps[Math.Min(c, ps.Length - 1)], s.Mode, s.AsinhStretch, s.LinearGain));
             luts[c] = lut;
         }
 

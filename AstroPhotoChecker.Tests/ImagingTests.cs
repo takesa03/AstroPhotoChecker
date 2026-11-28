@@ -132,4 +132,30 @@ public class ImagingTests
         Assert.Equal(sg, sr, 2);
         Assert.Equal(sg, sb, 2);
     }
+
+    [Fact]
+    public void Linear_And_Asinh_UseBrightness_AndWhiteBalance()
+    {
+        int w = 200, h = 150;
+        var rng = new Random(5);
+        var planes = new float[3][];
+        double[] bg = [0.10, 0.20, 0.15];
+        for (int c = 0; c < 3; c++) planes[c] = new float[w * h];
+        for (int i = 0; i < w * h; i++)
+            for (int c = 0; c < 3; c++) planes[c][i] = (float)((bg[c] + (i % 53 == 0 ? 0.3 : 0) + (rng.NextDouble() - 0.5) * 0.004) * 65535);
+        var img = new ImageData(w, h, planes, 65535);
+        foreach (var mode in new[] { StretchMode.Linear, StretchMode.Asinh })
+        {
+            double Bg(double brightness, int c)
+            {
+                var s = StretchSettings.FromBrightness(mode, brightness, false, true);
+                var ps = Stretch.Resolve(img, s);
+                return Stretch.Apply(bg[c] + 0.05, ps[c], mode, s.AsinhStretch, s.LinearGain);
+            }
+            // 明るさを上げると明るく表示される
+            Assert.True(Bg(0.5, 1) > Bg(0.1, 1), mode.ToString());
+            // 色の合わせ方が効く（背景より少し明るい所がどの色も同じ明るさ）
+            Assert.Equal(Bg(0.25, 1), Bg(0.25, 0), 1);
+        }
+    }
 }

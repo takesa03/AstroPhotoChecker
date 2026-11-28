@@ -300,4 +300,7 @@ public partial class EnlargeWindow : Window
     {
         if (e.Key == Key.Escape) Close();
     }
+
+    /// <summary>ストレッチの操作の上でのクリックは、画像のドラッグにしない。</summary>
+    private void StretchBox_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e) => e.Handled = true;
 }

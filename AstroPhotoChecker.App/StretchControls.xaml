@@ -1,0 +1,17 @@
+<UserControl x:Class="AstroPhotoChecker.App.StretchControls"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 表示のストレッチの操作（メインのプレビューと拡大ウィンドウで共通。DataContext は MainViewModel） -->
+    <WrapPanel Orientation="Horizontal">
+        <ComboBox Width="72" Margin="0,0,6,0" ItemsSource="{Binding StretchModeNames}" SelectedIndex="{Binding StretchModeIndex}"/>
+        <TextBlock Text="明るさ" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="White"
+                  />
+        <Slider Width="110" Minimum="0.02" Maximum="0.6" SmallChange="0.01" LargeChange="0.05" VerticalAlignment="Center"
+                Value="{Binding StretchTarget}"/>
+        <TextBlock Width="32" Margin="4,0,6,0" VerticalAlignment="Center" Foreground="White" TextAlignment="Right"
+                   Text="{Binding StretchTarget, StringFormat=0.00}"/>
+        <ComboBox Width="112" Margin="0,0,6,0" ItemsSource="{Binding ColorModeNames}" SelectedIndex="{Binding ColorModeIndex}"
+                  ToolTip="色そのまま：RGB を同じ値で／背景を合わせる：色ごとに背景をそろえて色かぶりを取る／オート WB：背景を灰色に、星の平均の色を白に"/>
+        <Button Content="戻す" Padding="6,0" Command="{Binding ResetStretchCommand}" ToolTip="ストレッチを既定（オート・0.25）に戻す"/>
+    </WrapPanel>
+</UserControl>

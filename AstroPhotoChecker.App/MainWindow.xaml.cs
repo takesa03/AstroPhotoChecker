@@ -317,7 +317,7 @@ public partial class MainWindow : Window
         // 拡大ウィンドウは1つだけを使い回す（hdmi_capture_cs と同じ）
         if (_enlarge == null)
         {
-            _enlarge = new EnlargeWindow(_vm.Settings, _vm.AnnotationsFor) { Owner = this };
+            _enlarge = new EnlargeWindow(_vm.Settings, _vm.AnnotationsFor) { Owner = this, DataContext = _vm };
             _enlarge.Closed += (_, _) => _enlarge = null;
             _enlarge.Show();
         }

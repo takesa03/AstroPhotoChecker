@@ -1,6 +1,7 @@
 <Window x:Class="AstroPhotoChecker.App.EnlargeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AstroPhotoChecker.App"
         Title="AstroPhotoChecker - 拡大表示" Background="Black" Icon="AppIcon.ico"
         Width="1200" Height="800" KeyDown="Window_KeyDown">
     <Grid>
@@ -32,6 +33,12 @@
                           ToolTip="オフのときは、新しい画像が届くと拡大の位置と倍率を保ったまま差し替えます"/>
                 <TextBlock x:Name="ZoomText" VerticalAlignment="Center" Foreground="#C0C0C0"/>
             </StackPanel>
+        </Border>
+
+        <!-- 表示のストレッチ（右上。メインの画面と同じ値） -->
+        <Border x:Name="StretchBox" VerticalAlignment="Top" HorizontalAlignment="Right" Background="#B0202020" CornerRadius="0,0,0,6" Padding="8,6"
+                MouseLeftButtonDown="StretchBox_MouseDown">
+            <local:StretchControls/>
         </Border>
 
         <!-- 情報（下） -->

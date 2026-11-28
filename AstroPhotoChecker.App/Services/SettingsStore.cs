@@ -122,13 +122,7 @@ public class AppSettings
 
     public CheckThresholds Thresholds { get; set; } = new();
 
-    public StretchSettings ToStretchSettings() => new()
-    {
-        Mode = StretchMode,
-        Linked = StretchLinked,
-        AutoWhiteBalance = StretchAutoWhiteBalance,
-        TargetBackground = StretchTarget,
-    };
+    public StretchSettings ToStretchSettings() => StretchSettings.FromBrightness(StretchMode, StretchTarget, StretchLinked, StretchAutoWhiteBalance);
 }
 
 public class WindowSettings

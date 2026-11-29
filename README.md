@@ -1,5 +1,10 @@
 # AstroPhotoChecker
 
+[![License: MIT](https://img.shields.io/github/license/takesa03/AstroPhotoChecker)](LICENSE)
+[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
+[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows)](#)
+[![Last commit](https://img.shields.io/github/last-commit/takesa03/AstroPhotoChecker)](https://github.com/takesa03/AstroPhotoChecker/commits/main)
+
 天体（星野・ディープスカイ）写真のライトフレームを撮影中に監視し、品質の判定（星像の半値幅・ガイドエラー・人工衛星など）、スタックに向かないフレームの退避、プレートソルブ・撮影情報の記録を行う Windows アプリです（.NET 8、開発中）。
 ライブ配信で撮影の状態をリアルタイムに見せることを主な目的にしています。
 

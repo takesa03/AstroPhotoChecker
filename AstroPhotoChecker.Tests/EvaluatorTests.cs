@@ -111,4 +111,20 @@ public class EvaluatorTests
         Assert.True(minorRatio >= 1.25, msg);    // 短径なら太い
         Assert.Contains(r1.Reasons, x => x.Contains("星像が太い") && x.Contains("短径"));
     }
+
+    [Fact]
+    public void AfterAutofocus_BetterFrameReplacesReference()
+    {
+        var ev = new FrameEvaluator();
+        var b = new SyntheticOptions { FwhmPx = 4.5 };
+        Assert.True(ev.Evaluate(Frame("a0.fits", b with { NoiseSeed = 21 })).IsReference);
+        for (int i = 1; i <= 4; i++) ev.Evaluate(Frame($"a{i}.fits", b with { NoiseSeed = 21 + i }, minute: i * 3));
+        // 見直しの期間を過ぎると、良いフレームが来ても基準は替わらない
+        Assert.False(ev.Evaluate(Frame("a5.fits", b with { NoiseSeed = 30, FwhmPx = 3.5 }, minute: 15)).IsReference);
+        // オートフォーカスのあとは替わる
+        ev.RestartReferenceWarmup();
+        var r = ev.Evaluate(Frame("a6.fits", b with { NoiseSeed = 31, FwhmPx = 3.5 }, minute: 18));
+        Assert.True(r.IsReference, string.Join(" / ", r.Reasons));
+        Assert.Contains(r.Reasons, x => x.StartsWith("基準を更新"));
+    }
 }

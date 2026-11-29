@@ -13,7 +13,8 @@ namespace AstroPhotoChecker.App.Services;
 public sealed record DisplayImage(int Width, int Height, int Channels, byte[] Pixels, StretchParams[] Params);
 
 /// <summary>1フレームの処理結果。</summary>
-public sealed record FrameResult(FrameAnalysis Analysis, EvaluationResult Evaluation, DisplayImage Display, bool IsCatchUp);
+public sealed record FrameResult(FrameAnalysis Analysis, EvaluationResult Evaluation, DisplayImage Display, bool IsCatchUp,
+                                 IReadOnlyDictionary<string, double?>? NinaMetrics = null);
 
 /// <summary>
 /// 撮影フォルダを監視し、新しいフレームを解析・判定する（TimelapseChecker の FolderMonitor を元にした）。
@@ -126,6 +127,12 @@ public sealed class FrameMonitor : IDisposable
             }
             else if (AstroPhotoChecker.Core.Nina.NinaEvents.Describe(ev.Name) is { } text)
             {
+                if (ev.Name == AstroPhotoChecker.Core.Nina.NinaEvents.AutofocusFinished)
+                {
+                    // ピントが変わったので、次の数枚で星像が良ければ基準を入れ替える
+                    lock (_gate) _evaluator.RestartReferenceWarmup();
+                    text += "（次の数枚で基準を見直します）";
+                }
                 NinaEventReceived?.Invoke(ev, text);
             }
         };
@@ -381,7 +388,7 @@ public sealed class FrameMonitor : IDisposable
             }
         }
         lock (_gate) _evaluations[path] = r;
-        FrameProcessed?.Invoke(new FrameResult(a, r, display, catchUp));
+        FrameProcessed?.Invoke(new FrameResult(a, r, display, catchUp, ninaMetrics));
         MaybeSolve(path, a, r);
     }
 

@@ -69,6 +69,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string countDetailText = "";
     [ObservableProperty] private string totalExposureText = "";
     [ObservableProperty] private string referenceText = "-";
+    /// <summary>N.I.N.A の計測（HFR・星数）とガイドの RMS（連携しているとき）。</summary>
+    [ObservableProperty] private string ninaText = "-";
 
     // プレビュー
     [ObservableProperty] private ShownFrame? shown;
@@ -179,6 +181,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         UpdatePosition(r);
         AddGraphPoint(a, r);
 
+        NinaText = FormatNina(fr.NinaMetrics);
         var bmp = ToBitmap(fr.Display);
         _latest = new ShownFrame(bmp, a, r, true);
         if (IsViewingSelected) NewWhileSelected++;
@@ -280,6 +283,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var flip = p.MeridianFlipped ? "（子午線反転後）" : "";
         double rot = p.MeridianFlipped ? Math.IEEERemainder(p.RotationDeg - 180, 360) : Math.IEEERemainder(p.RotationDeg, 360);
         PositionText = $"ずれ {p.DxPx:+0;-0}, {p.DyPx:+0;-0} px  回転 {rot:+0.00;-0.00}°{flip}{drift}";
+    }
+
+    private static string FormatNina(IReadOnlyDictionary<string, double?>? m)
+    {
+        if (m == null || m.Count == 0) return "-";
+        double? V(string k) => m.TryGetValue(k, out var v) ? v : null;
+        var parts = new List<string>();
+        if (V("nina.hfrPx") is { } hfr) parts.Add($"HFR {hfr:F2} px");
+        if (V("nina.stars") is { } st) parts.Add($"星 {st:F0}");
+        if (V("nina.rmsTotalArcsec") is { } ra) parts.Add($"ガイド RMS {ra:F2}″");
+        else if (V("nina.rmsTotalPx") is { } rp) parts.Add($"ガイド RMS {rp:F2} px");
+        var during = new List<string>();
+        if (V("nina.dither") is > 0) during.Add("ディザー");
+        if (V("nina.guiderStop") is > 0) during.Add("ガイド停止");
+        if (V("nina.flip") is > 0) during.Add("子午線反転");
+        if (V("nina.autofocus") is > 0) during.Add("オートフォーカス");
+        if (during.Count > 0) parts.Add("露出中に" + string.Join("・", during));
+        return parts.Count > 0 ? string.Join("  ", parts) : "-";
     }
 
     private void UpdateInfo(FrameAnalysis a)

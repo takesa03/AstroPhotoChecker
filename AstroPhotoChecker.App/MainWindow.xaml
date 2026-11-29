@@ -111,7 +111,7 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <Grid.RowDefinitions>
-                            <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/>
+                            <RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <TextBlock Grid.Row="0" Text="対象" Style="{StaticResource InfoLabel}"/>
                         <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding ObjectText}" Style="{StaticResource InfoValue}"/>
@@ -135,6 +135,9 @@
                         <TextBlock Grid.Row="8" Grid.Column="1" Text="{Binding FieldText}" Style="{StaticResource InfoValue}" ToolTip="{Binding FieldText}"/>
                         <TextBlock x:Name="ReferenceLabel" Grid.Row="9" Text="基準" Style="{StaticResource InfoLabel}"/>
                         <TextBlock x:Name="ReferenceValue" Grid.Row="9" Grid.Column="1" Text="{Binding ReferenceText}" Style="{StaticResource InfoValue}"/>
+                        <TextBlock Grid.Row="10" Text="N.I.N.A" Style="{StaticResource InfoLabel}" Visibility="{Binding Settings.NinaEnabled, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Grid.Row="10" Grid.Column="1" Text="{Binding NinaText}" Style="{StaticResource InfoValue}" ToolTip="{Binding NinaText}"
+                                   Visibility="{Binding Settings.NinaEnabled, Converter={StaticResource BoolToVis}}"/>
                     </Grid>
                 </Grid>
             </Border>

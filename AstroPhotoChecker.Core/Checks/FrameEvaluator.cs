@@ -194,6 +194,21 @@ public sealed class FrameEvaluator
         }
     }
 
+    /// <summary>
+    /// ピントを合わせ直したあと（オートフォーカスなど）に呼ぶ。基準はそのまま残し、
+    /// 次の数枚（ReferenceWarmupFrames）で星像が 1 割以上良いフレームが来たら基準を入れ替える。
+    /// 直近の記録はピントが変わる前のものなので捨てる。
+    /// </summary>
+    public void RestartReferenceWarmup()
+    {
+        foreach (var g in _groups.Values)
+        {
+            g.FramesSeen = 0;
+            g.Recent.Clear();
+            if (g.Reference != null) g.Recent.Add(g.Reference);
+        }
+    }
+
     private GroupState Group(string key)
     {
         if (!_groups.TryGetValue(key, out var g)) _groups[key] = g = new GroupState();

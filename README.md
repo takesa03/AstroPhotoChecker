@@ -95,3 +95,7 @@ dotnet publish AstroPhotoChecker.App -c Release -r win-x64 --self-contained true
 ## License
 
 未定
+
+## License
+
+MIT License. 詳細は [LICENSE](LICENSE) を参照してください。

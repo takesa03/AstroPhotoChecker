@@ -103,7 +103,7 @@ public sealed class SettingsWindow : Window
         var test = new Button { Content = "試しに鳴らす", Padding = new Thickness(10, 2, 10, 2), HorizontalAlignment = HorizontalAlignment.Left };
         test.Click += (_, _) =>
         {
-            foreach (var a in _apply) if (a() is { } err) { MessageBox.Show(this, err); return; }
+            foreach (var a in _apply) if (a() is { } err) { DarkMessageBox.Show(this, err); return; }
             var p = new Services.AlarmPlayer();
             p.Configure(_edit.AlarmDevice, _edit.AlarmVolume);
             p.SetSoundFile(_edit.SoundFilePath);
@@ -155,7 +155,7 @@ public sealed class SettingsWindow : Window
             var err = a();
             if (err != null)
             {
-                MessageBox.Show(this, err, "判定設定", MessageBoxButton.OK, MessageBoxImage.Warning);
+                DarkMessageBox.Show(this, err, "判定設定", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
         }

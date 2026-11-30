@@ -14,7 +14,7 @@ public partial class App : Application
     // メッセージを表示したうえで継続できるようにする（TimelapseChecker と同じ）。
     private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
-        MessageBox.Show($"予期しないエラーが発生しました:\n{e.Exception}", "AstroPhotoChecker", MessageBoxButton.OK, MessageBoxImage.Error);
+        DarkMessageBox.Show($"予期しないエラーが発生しました:\n{e.Exception}", "AstroPhotoChecker", MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }
 }

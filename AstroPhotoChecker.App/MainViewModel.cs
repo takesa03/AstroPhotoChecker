@@ -193,6 +193,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         var groupRef = _monitor?.ReferenceOf(r.FilterGroup);
         ReferenceText = groupRef == null ? "-" : $"{Path.GetFileName(groupRef.FilePath)}（{r.FilterGroup}）";
+        RefreshReferenceMarks();
 
         // 既存フレームの判定中（追いつき中）は警告音を鳴らさない
         var levelText = r.Level switch { CheckLevel.Warning => "警告", CheckLevel.Caution => "注意", _ => "正常" };
@@ -351,6 +352,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AlarmActive = false;
     }
 
+    /// <summary>判定履歴の「今の基準」の目印を付け直す（フィルターのグループごとに 1 枚）。</summary>
+    private void RefreshReferenceMarks()
+    {
+        if (_monitor == null) return;
+        var refs = new Dictionary<string, string?>();
+        foreach (var h in History)
+        {
+            var g = h.Evaluation.FilterGroup;
+            if (!refs.TryGetValue(g, out var p)) refs[g] = p = _monitor.ReferenceOf(g)?.FilePath;
+            h.IsCurrentReference = p != null && string.Equals(p, h.Path, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     [RelayCommand]
     private void UseLatestAsReference()
     {
@@ -360,6 +374,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             ReferenceText = $"{item.FileName}（{item.Evaluation.FilterGroup}）";
             StatusMessage = $"{Jst.Now:HH:mm:ss} 基準を {item.FileName} にしました";
+            RefreshReferenceMarks();
         }
     }
 
@@ -372,6 +387,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             ReferenceText = $"{item.FileName}（{item.Evaluation.FilterGroup}）";
             StatusMessage = $"{Jst.Now:HH:mm:ss} 基準を {item.FileName} にしました";
+            RefreshReferenceMarks();
         }
     }
 

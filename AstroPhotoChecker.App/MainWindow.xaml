@@ -236,7 +236,14 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding TimeText}" Margin="0,0,8,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                <!-- 今の基準フレーム：行の左に青い帯と ★ -->
+                                <Border Grid.ColumnSpan="3" Margin="-4,-1" Background="#1A0E639C" BorderBrush="{StaticResource AccentHoverBrush}" BorderThickness="3,0,0,0"
+                                        Visibility="{Binding IsCurrentReference, Converter={StaticResource BoolToVis}}"/>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                                    <TextBlock Text="★ " Foreground="{StaticResource AccentHoverBrush}" FontWeight="Bold"
+                                               Visibility="{Binding IsCurrentReference, Converter={StaticResource BoolToVis}}"/>
+                                    <TextBlock Text="{Binding TimeText}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                </StackPanel>
                                 <Border Grid.Column="1" Background="{Binding Level, Converter={StaticResource LevelToBrush}}" CornerRadius="3" Padding="6,0" Margin="0,0,8,0" MinWidth="40">
                                     <TextBlock Text="{Binding LevelText}" Foreground="White" HorizontalAlignment="Center"/>
                                 </Border>

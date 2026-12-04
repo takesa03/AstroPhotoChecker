@@ -13,6 +13,11 @@ public sealed partial class HistoryItem : CommunityToolkit.Mvvm.ComponentModel.O
     /// <summary>プレートソルブの結果（解いたフレームだけ）。</summary>
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private AstroPhotoChecker.Astrometry.SolveResult? solve;
 
+    /// <summary>今の基準フレームか（基準を切り替えると変わる）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(LevelText), nameof(ToolTip))]
+    private bool isCurrentReference;
+
     public HistoryItem(FrameAnalysis a, EvaluationResult r)
     {
         Analysis = a;
@@ -31,7 +36,8 @@ public sealed partial class HistoryItem : CommunityToolkit.Mvvm.ComponentModel.O
     public CheckLevel Level => Evaluation.Level;
     public bool IsReference => Evaluation.IsReference;
 
-    public string LevelText => IsReference
+    // 「基準」と出すのは今の基準だけ（前に基準だったフレームは判定どおりに出す）
+    public string LevelText => IsCurrentReference
         ? (Level == CheckLevel.Normal ? "基準" : "基準!")
         : Level switch { CheckLevel.Warning => "警告", CheckLevel.Caution => "注意", _ => "正常" };
 
@@ -52,5 +58,5 @@ public sealed partial class HistoryItem : CommunityToolkit.Mvvm.ComponentModel.O
     public string Line => Reasons.Length > 0 ? Reasons : Summary;
 
     /// <summary>マウスを乗せたときの全文。</summary>
-    public string ToolTip => $"{FileName}\n{LocalTime:yyyy-MM-dd HH:mm:ss} JST  {Evaluation.FilterGroup}  {LevelText}\n{Summary}\n{Reasons}".TrimEnd();
+    public string ToolTip => $"{FileName}\n{LocalTime:yyyy-MM-dd HH:mm:ss} JST  {Evaluation.FilterGroup}  {LevelText}{(IsCurrentReference ? "（今の基準）" : "")}\n{Summary}\n{Reasons}".TrimEnd();
 }

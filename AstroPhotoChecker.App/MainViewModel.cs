@@ -182,10 +182,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AddGraphPoint(a, r);
 
         NinaText = FormatNina(fr.NinaMetrics);
-        var bmp = ToBitmap(fr.Display);
-        _latest = new ShownFrame(bmp, a, r, true);
-        if (IsViewingSelected) NewWhileSelected++;
-        else Shown = _latest;
+        // 追いつき中の途中のフレームは表示用の画像がない（最後の 1 枚で表示する）
+        if (fr.Display != null)
+        {
+            var bmp = ToBitmap(fr.Display);
+            _latest = new ShownFrame(bmp, a, r, true);
+            if (IsViewingSelected) NewWhileSelected++;
+            else Shown = _latest;
+        }
 
         var groupRef = _monitor?.ReferenceOf(r.FilterGroup);
         ReferenceText = groupRef == null ? "-" : $"{Path.GetFileName(groupRef.FilePath)}（{r.FilterGroup}）";

@@ -20,6 +20,9 @@ public static class AppPaths
         }
     }
 
+    /// <summary>解析結果の保存先（撮影フォルダごと）。撮影情報に観測地が入ることがあるので settings の下に置く。消しても読み直すだけ。</summary>
+    public static string AnalysisCacheDirectory => Path.Combine(SettingsDirectory, "cache", "analysis");
+
     /// <summary>観測地（個人情報）。アプリの設定とは別ファイルにする。</summary>
     public static string SiteFile => Path.Combine(SettingsDirectory, "site.json");
 

@@ -5,6 +5,10 @@ using AstroPhotoChecker.Core.Imaging;
 
 namespace AstroPhotoChecker.Astrometry;
 
+/// <summary>保存しておくプレートソルブの解（監視を始め直したときに ASTAP を動かさずに使う）。</summary>
+public sealed record SavedSolve(string Message, long ElapsedMs, string Solver, double CrPix1, double CrPix2, double CrVal1, double CrVal2,
+    double Cd11, double Cd12, double Cd21, double Cd22, int Width, int Height, bool BottomUp);
+
 /// <summary>プレートソルブの結果。</summary>
 public sealed record SolveResult
 {
@@ -29,6 +33,21 @@ public sealed record SolveResult
         => c.EffectivePixelSizeUm is { } p && PixelScaleArcsec is { } s && s > 0 ? Optics.FocalLengthMm(p, s) : null;
 
     public static SolveResult Fail(string msg, long ms = 0) => new() { Success = false, Message = msg, ElapsedMs = ms };
+
+    /// <summary>保存用の形（解けたときだけ。SIP の補正は持たない）。</summary>
+    public SavedSolve? ToSaved() => Success && Wcs is { } w
+        ? new SavedSolve(Message, ElapsedMs, Solver, w.CrPix1, w.CrPix2, w.CrVal1, w.CrVal2, w.Cd11, w.Cd12, w.Cd21, w.Cd22, w.Width, w.Height, w.BottomUp)
+        : null;
+
+    public static SolveResult FromSaved(SavedSolve s) => new()
+    {
+        Success = true, Message = s.Message, ElapsedMs = s.ElapsedMs, Solver = s.Solver,
+        Wcs = new Wcs
+        {
+            CrPix1 = s.CrPix1, CrPix2 = s.CrPix2, CrVal1 = s.CrVal1, CrVal2 = s.CrVal2,
+            Cd11 = s.Cd11, Cd12 = s.Cd12, Cd21 = s.Cd21, Cd22 = s.Cd22, Width = s.Width, Height = s.Height, BottomUp = s.BottomUp,
+        },
+    };
 
     /// <summary>記録（frames.jsonl）に入れる指標。</summary>
     public IReadOnlyDictionary<string, double?> ToMetrics(CaptureInfo c) => new Dictionary<string, double?>

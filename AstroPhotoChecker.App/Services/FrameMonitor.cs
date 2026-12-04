@@ -13,7 +13,8 @@ namespace AstroPhotoChecker.App.Services;
 public sealed record DisplayImage(int Width, int Height, int Channels, byte[] Pixels, StretchParams[] Params);
 
 /// <summary>1フレームの処理結果。</summary>
-public sealed record FrameResult(FrameAnalysis Analysis, EvaluationResult Evaluation, DisplayImage Display, bool IsCatchUp,
+/// <param name="Display">表示用の画像。追いつき中で保存済みの解析を使ったフレームは、画像を読まないので null（最後の 1 枚は作る）。</param>
+public sealed record FrameResult(FrameAnalysis Analysis, EvaluationResult Evaluation, DisplayImage? Display, bool IsCatchUp,
                                  IReadOnlyDictionary<string, double?>? NinaMetrics = null);
 
 /// <summary>
@@ -78,6 +79,15 @@ public sealed class FrameMonitor : IDisposable
 
     public string Folder => _folder;
 
+    private AnalysisCache? _cache;
+
+    /// <summary>解析の結果を左右する条件（ファイル名の規則・ヘッダーの対応表・センサーの表）。変わったら保存済みの解析は使わない。</summary>
+    private string CacheSignature()
+    {
+        static string Text(string path) { try { return File.Exists(path) ? File.ReadAllText(path) : ""; } catch (IOException) { return ""; } }
+        return AnalysisCache.Hash(string.Join("\n", _settings.FileNamePattern ?? "", Text(AppPaths.HeaderMapFile), Text(AppPaths.CameraSensorsFile)));
+    }
+
     public void Start(string folder)
     {
         if (_cts != null) throw new InvalidOperationException("既に監視中です");
@@ -85,6 +95,7 @@ public sealed class FrameMonitor : IDisposable
         _cts = new CancellationTokenSource();
         _evaluator = new FrameEvaluator(_settings.Thresholds);
         _journal = _settings.WriteJournal ? new FrameJournal(_folder) : null;
+        _cache = new AnalysisCache(AnalysisCache.DirectoryFor(AppPaths.AnalysisCacheDirectory, _folder), CacheSignature());
         var token = _cts.Token;
 
         try
@@ -347,8 +358,16 @@ public sealed class FrameMonitor : IDisposable
 
     private void ProcessOne(string path, bool catchUp)
     {
-        var loaded = ImageLoader.Load(path);
-        var a = _analyzer.Analyze(loaded);
+        // 前に解析したファイルで、変わっていなければ保存してある結果を使う（画像を読まない）。判定は今の基準でやり直す
+        var a = _cache?.TryLoad(path);
+        bool fromCache = a != null;
+        LoadedImage? loaded = null;
+        if (a == null)
+        {
+            loaded = ImageLoader.Load(path);
+            a = _analyzer.Analyze(loaded);
+            _cache?.Save(a);
+        }
         if (a.Capture.ImageType is { } it && !it.Contains("LIGHT", StringComparison.OrdinalIgnoreCase))
         {
             Message?.Invoke($"ライトフレームではないので判定しません: {Path.GetFileName(path)}（{it}）");
@@ -367,7 +386,7 @@ public sealed class FrameMonitor : IDisposable
 
         // N.I.N.A の情報（HFR・星数・ガイドの RMS と、露出中のディザー・子午線反転など）
         Dictionary<string, double?>? ninaMetrics = null;
-        if (_nina != null)
+        if (_nina != null && !catchUp)
         {
             // 保存の知らせより先にファイルが見えることがあるので少し待つ
             for (int i = 0; i < 6 && _ninaLog.ImageOf(path) == null && _nina.IsConnected; i++) Thread.Sleep(500);
@@ -378,10 +397,14 @@ public sealed class FrameMonitor : IDisposable
                 r = r with { Reasons = [.. r.Reasons, $"N.I.N.A：露出中に{string.Join("・", notes)}"] };
         }
 
-        var display = RenderDisplay(loaded.Image, fixedStretch, path);
-        if (r.IsReference) lock (_gate) _referenceStretch = display.Params;
+        // 追いつき中は、まとめて処理するので表示用の画像は最後の 1 枚だけ作る（途中の画像は履歴で選べば作る）
+        DisplayImage? display = null;
+        if (!catchUp || Volatile.Read(ref _pending) <= 1)
+            display = RenderDisplay((loaded ?? ImageLoader.Load(path)).Image, fixedStretch, path);
+        if (r.IsReference && display != null) lock (_gate) _referenceStretch = display.Params;
 
-        if (_journal != null)
+        // 保存済みの解析を使ったフレームは、前に記録してあるので記録に足さない
+        if (_journal != null && !fromCache)
         {
             try { _journal.Append(_journal.CreateRecord(a, r, extraMetrics: ninaMetrics)); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -391,6 +414,15 @@ public sealed class FrameMonitor : IDisposable
         }
         lock (_gate) _evaluations[path] = r;
         FrameProcessed?.Invoke(new FrameResult(a, r, display, catchUp, ninaMetrics));
+
+        // 前に解いてあれば、ASTAP を動かさずにその解を使う
+        if (_settings.SolveEnabled && _cache?.TryLoadExtra<AstroPhotoChecker.Astrometry.SavedSolve>(path, "solve") is { } saved)
+        {
+            lock (_gate) _solvedPaths.Add(path);
+            _framesSinceSolve = 0;
+            FrameSolved?.Invoke(path, AstroPhotoChecker.Astrometry.SolveResult.FromSaved(saved));
+            return;
+        }
         MaybeSolve(path, a, r);
     }
 
@@ -439,7 +471,11 @@ public sealed class FrameMonitor : IDisposable
             try
             {
                 var res = await solver.SolveAsync(path, a.Capture, token);
-                if (res.Success) lock (_gate) _solvedPaths.Add(path);
+                if (res.Success)
+                {
+                    lock (_gate) _solvedPaths.Add(path);
+                    if (res.ToSaved() is { } s) _cache?.SaveExtra(path, "solve", s);
+                }
                 if (_journal != null && res.Success)
                 {
                     EvaluationResult ev;

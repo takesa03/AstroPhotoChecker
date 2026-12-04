@@ -24,6 +24,9 @@ public sealed partial class HistoryItem : CommunityToolkit.Mvvm.ComponentModel.O
         Evaluation = r;
     }
 
+    /// <summary>N.I.N.A から受け取った値（情報欄に出す）。</summary>
+    public IReadOnlyDictionary<string, double?>? NinaMetrics { get; init; }
+
     public FrameAnalysis Analysis { get; }
     public EvaluationResult Evaluation { get; }
 

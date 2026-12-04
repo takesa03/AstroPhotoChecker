@@ -116,6 +116,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _exposureAll = _exposureGood = 0;
         UpdateCounts();
         _latest = null;
+        _latestItem = null;
+        _lastFieldText = "-";
         Shown = null;
         ReturnToLatest();
 
@@ -166,7 +168,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         var a = fr.Analysis;
         var r = fr.Evaluation;
-        var item = new HistoryItem(a, r);
+        var item = new HistoryItem(a, r) { NinaMetrics = fr.NinaMetrics };
+        _latestItem = item;
         History.Insert(0, item);
         while (History.Count > MaxHistory) History.RemoveAt(History.Count - 1);
 
@@ -177,11 +180,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _exposureAll += exp;
         if (r.Level != CheckLevel.Warning) _exposureGood += exp;
         UpdateCounts();
-        UpdateInfo(a);
-        UpdatePosition(r);
+        // 履歴の画像を見ている間は、情報欄はその画像のまま（最新に戻すと最新の内容にする）
+        if (!IsViewingSelected) ShowInfo(item, latest: true);
         AddGraphPoint(a, r);
-
-        NinaText = FormatNina(fr.NinaMetrics);
         // 追いつき中の途中のフレームは表示用の画像がない（最後の 1 枚で表示する）
         if (fr.Display != null)
         {
@@ -272,11 +273,32 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ObjectsChanged?.Invoke();
         var item = History.FirstOrDefault(h => string.Equals(h.Path, path, StringComparison.OrdinalIgnoreCase));
         if (item != null) item.Solve = res;
-        var c = item?.Analysis.Capture;
-        var fl = c != null && res.EffectiveFocalLengthMm(c) is { } f ? $"  焦点距離 {f:F0} mm" : "";
-        FieldText = $"{AstroPhotoChecker.Astrometry.Sky.FormatRa(res.CenterRaDeg!.Value)}  {AstroPhotoChecker.Astrometry.Sky.FormatDec(res.CenterDecDeg!.Value)}  " +
-                    $"{res.PixelScaleArcsec:F3}\"/px  北 {res.RotationDeg:F0}°{(res.Flipped == true ? "（鏡像）" : "")}{fl}";
+        _lastFieldText = FormatField(res, item?.Analysis.Capture);
+        // 最新を表示中なら最後に解けた写野、履歴の画像を見ているならその画像が解けたときだけ更新
+        if (!IsViewingSelected) FieldText = _lastFieldText;
+        else if (SelectedHistory == item && item != null) FieldText = _lastFieldText;
         StatusMessage = $"{Jst.Now:HH:mm:ss} プレートソルブ: {name}（{res.ElapsedMs} ms）";
+    }
+
+    private HistoryItem? _latestItem;
+    private string _lastFieldText = "-";
+
+    private static string FormatField(AstroPhotoChecker.Astrometry.SolveResult res, AstroPhotoChecker.Core.Capture.CaptureInfo? c)
+    {
+        var fl = c != null && res.EffectiveFocalLengthMm(c) is { } f ? $"  焦点距離 {f:F0} mm" : "";
+        return $"{AstroPhotoChecker.Astrometry.Sky.FormatRa(res.CenterRaDeg!.Value)}  {AstroPhotoChecker.Astrometry.Sky.FormatDec(res.CenterDecDeg!.Value)}  " +
+               $"{res.PixelScaleArcsec:F3}\"/px  北 {res.RotationDeg:F0}°{(res.Flipped == true ? "（鏡像）" : "")}{fl}";
+    }
+
+    /// <summary>情報欄をそのフレームの内容にする。最新のときの写野は最後に解けたもの、履歴の画像はその画像の解。</summary>
+    private void ShowInfo(HistoryItem item, bool latest)
+    {
+        UpdateInfo(item.Analysis);
+        UpdatePosition(item.Evaluation);
+        NinaText = FormatNina(item.NinaMetrics);
+        FieldText = latest ? _lastFieldText
+                  : item.Solve is { Success: true } s ? FormatField(s, item.Analysis.Capture)
+                  : "未ソルブ（右クリックで解けます）";
     }
 
     private void UpdatePosition(EvaluationResult r)
@@ -504,6 +526,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         IsViewingSelected = true;
         PreviewTitle = "選択";
+        ShowInfo(item, latest: false);
         int version = ++_renderVersion;
         var monitor = _monitor ?? new FrameMonitor(Settings);
         var disp = await Task.Run(() => monitor.Render(item.Path));
@@ -520,6 +543,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         PreviewTitle = "最新";
         SelectedHistory = null;
         if (_latest != null) Shown = _latest;
+        if (_latestItem != null) ShowInfo(_latestItem, latest: true);
     }
 
     public void ReloadSettings(AppSettings s)

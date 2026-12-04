@@ -197,10 +197,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RefreshReferenceMarks();
 
         // 既存フレームの判定中（追いつき中）は警告音を鳴らさない
-        var levelText = r.Level switch { CheckLevel.Warning => "警告", CheckLevel.Caution => "注意", _ => "正常" };
-        var reasons = item.Reasons;
-        SetBanner(r.Level, r.IsReference && r.Level == CheckLevel.Normal ? "正常（基準）" : levelText,
-                  reasons.Length > 0 ? reasons : $"{item.TimeText} のフレームに問題はありません");
+        if (!IsViewingSelected) ShowBanner(item);
         if (!fr.IsCatchUp) MaybeAlarm(r.Level);
 
         // 自動退避（警告のフレーム、流星だけの警告は除く）
@@ -290,9 +287,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
                $"{res.PixelScaleArcsec:F3}\"/px  北 {res.RotationDeg:F0}°{(res.Flipped == true ? "（鏡像）" : "")}{fl}";
     }
 
+    /// <summary>判定の帯をそのフレームの判定にする。</summary>
+    private void ShowBanner(HistoryItem item)
+    {
+        var r = item.Evaluation;
+        var levelText = r.Level switch { CheckLevel.Warning => "警告", CheckLevel.Caution => "注意", _ => "正常" };
+        var reasons = item.Reasons;
+        SetBanner(r.Level, r.IsReference && r.Level == CheckLevel.Normal ? "正常（基準）" : levelText,
+                  reasons.Length > 0 ? reasons : $"{item.TimeText} のフレームに問題はありません");
+    }
+
     /// <summary>情報欄をそのフレームの内容にする。最新のときの写野は最後に解けたもの、履歴の画像はその画像の解。</summary>
     private void ShowInfo(HistoryItem item, bool latest)
     {
+        ShowBanner(item);
         UpdateInfo(item.Analysis);
         UpdatePosition(item.Evaluation);
         NinaText = FormatNina(item.NinaMetrics);

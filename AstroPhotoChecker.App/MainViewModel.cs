@@ -371,6 +371,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>選択したフレームをプレートソルブし直す（ASTAP の出力は一時フォルダだけ。撮影フォルダには書かない）。</summary>
+    [RelayCommand]
+    private void SolveSelected()
+    {
+        var item = SelectedHistory;
+        if (item == null) return;
+        if (_monitor == null) { StatusMessage = $"{Jst.Now:HH:mm:ss} 監視中だけプレートソルブできます"; return; }
+        if (_monitor.SolveNow(item.Path))
+            StatusMessage = $"{Jst.Now:HH:mm:ss} プレートソルブを始めました: {item.FileName}";
+    }
+
     /// <summary>選択したフレームをエクスプローラーで表示する（ファイルには何もしない）。</summary>
     [RelayCommand]
     private void RevealSelected()

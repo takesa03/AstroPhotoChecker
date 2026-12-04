@@ -181,8 +181,10 @@ public sealed class FrameMonitor : IDisposable
             if (!_analyses.TryGetValue(path, out var a)) return false;
             _evaluator.SetReference(a);
             _referenceStretch = null;
-            return true;
         }
+        // 解いていないフレームのアノテーションは基準の解から作るので、新しい基準がまだ解けていなければ解く
+        if (_settings.SolveEnabled) SolveNow(path, force: false);
+        return true;
     }
 
     /// <summary>表示用の画像を作る（履歴で選んだフレームの表示など）。元ファイルは読み取り専用。</summary>
@@ -403,11 +405,33 @@ public sealed class FrameMonitor : IDisposable
         bool due = r.IsReference || (_settings.SolveEveryFrames > 0 && _framesSinceSolve >= _settings.SolveEveryFrames);
         if (!due) return;
         _framesSinceSolve = 0;
+        StartSolve(path, a, r);
+    }
+
+    private readonly HashSet<string> _solvedPaths = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>判定済みのフレームをいま解く（右クリックの「プレートソルブする」・基準の切り替え）。解けていれば force でない限り何もしない。</summary>
+    public bool SolveNow(string path, bool force = true)
+    {
+        FrameAnalysis? a; EvaluationResult? r;
+        lock (_gate)
+        {
+            if (!force && _solvedPaths.Contains(path)) return false;
+            if (!_analyses.TryGetValue(path, out a)) return false;
+            r = _evaluations.GetValueOrDefault(path);
+        }
+        if (r == null) return false;
+        Message?.Invoke($"プレートソルブを始めます: {Path.GetFileName(path)}");
+        return StartSolve(path, a, r);
+    }
+
+    private bool StartSolve(string path, FrameAnalysis a, EvaluationResult r)
+    {
         var solver = new AstroPhotoChecker.Astrometry.AstapSolver { ExePath = _settings.AstapPath, SearchRadiusDeg = _settings.SolveRadiusDeg };
         if (!solver.IsAvailable)
         {
             Message?.Invoke($"ASTAP が見つからないのでプレートソルブしません: {_settings.AstapPath}");
-            return;
+            return false;
         }
         var token = _cts?.Token ?? CancellationToken.None;
         _ = Task.Run(async () =>
@@ -415,6 +439,7 @@ public sealed class FrameMonitor : IDisposable
             try
             {
                 var res = await solver.SolveAsync(path, a.Capture, token);
+                if (res.Success) lock (_gate) _solvedPaths.Add(path);
                 if (_journal != null && res.Success)
                 {
                     EvaluationResult ev;
@@ -429,6 +454,7 @@ public sealed class FrameMonitor : IDisposable
             catch (OperationCanceledException) { }
             catch (Exception e) { Message?.Invoke($"プレートソルブのエラー {Path.GetFileName(path)}: {e.Message}"); }
         }, token);
+        return true;
     }
 
     /// <summary>書き込みが終わるまで待つ（サイズが2回続けて同じ、かつデータが最後まで揃っている）。最大5分。</summary>

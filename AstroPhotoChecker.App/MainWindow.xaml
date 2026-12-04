@@ -224,6 +224,7 @@
                     <ListBox.ContextMenu>
                         <ContextMenu>
                             <MenuItem Header="この画像を基準にする" Command="{Binding UseSelectedAsReferenceCommand}"/>
+                            <MenuItem Header="プレートソルブする" Command="{Binding SolveSelectedCommand}"/>
                             <MenuItem Header="エクスプローラーで表示" Command="{Binding RevealSelectedCommand}"/>
                         </ContextMenu>
                     </ListBox.ContextMenu>

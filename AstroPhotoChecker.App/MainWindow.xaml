@@ -21,6 +21,32 @@
             <Setter Property="Margin" Value="0,1,0,1"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
+        <!-- 配信用レイアウトのアコーディオンの見出し（クリックで開く／閉じる。標準レイアウトでは出さない） -->
+        <Style x:Key="AccordionHeader" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="Background" Value="{StaticResource SectionBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Margin" Value="0,0,0,3"/>
+            <Setter Property="Padding" Value="8,2"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <EventSetter Event="Click" Handler="AccordionHeader_Click"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource ControlHoverBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <DockPanel Margin="10">
@@ -75,6 +101,14 @@
                 <ColumnDefinition x:Name="MainCol1" Width="10"/>
                 <ColumnDefinition x:Name="MainCol2" Width="*"/>
             </Grid.ColumnDefinitions>
+
+            <!-- 配信用レイアウトのアコーディオンの見出し（情報・リスト。グラフの見出しはグラフの中） -->
+            <Button x:Name="InfoToggle" Style="{StaticResource AccordionHeader}" Tag="info"/>
+            <Button x:Name="HistoryToggle" Style="{StaticResource AccordionHeader}" Tag="history"/>
+            <!-- 配信用レイアウトのプレビューの高さ（ドラッグで変える。保存する） -->
+            <GridSplitter x:Name="PreviewSplitter" HorizontalAlignment="Stretch" Height="6" Background="Transparent" ResizeDirection="Rows"
+                          ResizeBehavior="PreviousAndNext" Cursor="SizeNS" Visibility="Collapsed" ToolTip="ドラッグで映像の高さを変える"
+                          DragCompleted="PreviewSplitter_DragCompleted"/>
 
             <!-- 状態バナー -->
             <Border x:Name="BannerPanel" CornerRadius="4" Padding="12,8" Margin="0,0,0,8"
@@ -181,70 +215,119 @@
                 </Grid>
             </Border>
 
-            <!-- 指標の推移グラフ（横軸は撮影時刻。破線＝注意、点線＝警告の閾値、オレンジの縦線＝判定履歴で選んだ画像） -->
-            <DockPanel x:Name="ChartsPanel">
-            <Grid x:Name="GraphRangeBar" DockPanel.Dock="Top" Margin="2,0,0,4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                    <Run Text="指標の推移" FontWeight="Bold"/>
-                    <Run Text="  点をクリックでその画像を表示" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
-                </TextBlock>
-                <ItemsControl Grid.Column="1" ItemsSource="{Binding GraphLegend}" VerticalAlignment="Center" Margin="8,0,0,0"
-                              ToolTip="線の色＝フィルター（比はフィルターごとの基準に対する値）">
+            <!--
+              指標の推移。上に選んだ指標の大きなグラフ（背景の黄の帯＝注意、赤の帯＝警告の範囲、オレンジの縦線＝判定履歴で選んだ画像）、
+              下に指標ごとの帯（名前・最新の値・小さな推移）。帯をクリックすると大きなグラフがその指標になる。
+              配信用レイアウトでは大きなグラフを出さず、帯だけを出す（狭い枠でも読めるように）。
+              グラフの描く範囲（DrawMargin）は固定にする（自動だと狭い枠で線を描く場所が残らず、何も描かれないため）。
+            -->
+            <Grid x:Name="ChartsPanel">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="MainChartRow" Height="*" MinHeight="80"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="StripsRow" Height="Auto"/>
+                </Grid.RowDefinitions>
+                <Grid x:Name="GraphRangeBar" Margin="2,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="GraphTitle" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                        <Run Text="指標の推移" FontWeight="Bold"/>
+                        <Run x:Name="GraphHint" Text="  点をクリックでその画像、帯をクリックで指標を切り替え" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    </TextBlock>
+                    <ItemsControl Grid.Column="1" ItemsSource="{Binding GraphLegend}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                  ToolTip="線の色＝フィルター（比はフィルターごとの基準に対する値）">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                                    <Border Width="12" Height="3" Background="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                    <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{Binding Brush}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel x:Name="GraphRangeButtons" Grid.Column="2" Orientation="Horizontal" Margin="6,0,0,0">
+                        <StackPanel.Resources>
+                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                <Setter Property="Padding" Value="8,1"/>
+                                <Setter Property="FontSize" Value="11"/>
+                                <Setter Property="Margin" Value="2,0,0,0"/>
+                                <Setter Property="Command" Value="{Binding SetGraphRangeCommand}"/>
+                                <Setter Property="ToolTip" Value="グラフの横軸（撮影時刻）の範囲"/>
+                            </Style>
+                        </StackPanel.Resources>
+                        <Button Content="1時間" CommandParameter="1h"
+                                Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=1h}"/>
+                        <Button Content="3時間" CommandParameter="3h"
+                                Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=3h}"/>
+                        <Button Content="全体" CommandParameter="all"
+                                Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=all}"/>
+                    </StackPanel>
+                </Grid>
+
+                <Button x:Name="MainChartToggle" Grid.Row="1" Style="{StaticResource AccordionHeader}" Tag="main"/>
+                <!-- 選んだ指標の大きなグラフ -->
+                <Border x:Name="MainChartHost" Grid.Row="2" Background="{StaticResource PanelBrush}" CornerRadius="4" Margin="0,0,0,6" Padding="6,4">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="{Binding MainChartTitle}" Style="{StaticResource SectionTitle}" Margin="2,0,0,0"/>
+                        <lvc:CartesianChart x:Name="MainChart" Series="{Binding MainSeries}" XAxes="{Binding MainXAxes}" YAxes="{Binding MainYAxes}"
+                                            Sections="{Binding MainSections}" DrawMargin="{x:Static local:MainViewModel.MainDrawMargin}"
+                                            TooltipPosition="Hidden" AnimationsSpeed="0:0:0" Background="{StaticResource PanelBrush}"
+                                            FindingStrategy="CompareOnlyXTakeClosest" Cursor="Hand"/>
+                    </DockPanel>
+                </Border>
+
+                <Button x:Name="StripsToggle" Grid.Row="3" Style="{StaticResource AccordionHeader}" Tag="strips"/>
+                <!-- 指標ごとの帯 -->
+                <ItemsControl x:Name="StripsPanel" Grid.Row="4" ItemsSource="{Binding Charts}">
                     <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="1"/>
+                        </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
-                                <Border Width="12" Height="3" Background="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                                <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{Binding Brush}"/>
-                            </StackPanel>
+                        <DataTemplate DataType="{x:Type local:MetricChart}">
+                            <Border x:Name="Strip" Background="{StaticResource PanelBrush}" CornerRadius="3" Margin="0,0,0,2" Padding="6,0,4,0"
+                                    MinHeight="22" BorderThickness="1" BorderBrush="Transparent" Cursor="Hand"
+                                    ToolTip="{Binding Title}">
+                                <Border.InputBindings>
+                                    <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding Key}"
+                                                  Command="{Binding DataContext.SelectMetricCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                </Border.InputBindings>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" MinWidth="58"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="66"/>
+                                        <ColumnDefinition Width="Auto" MinWidth="28"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding ShortTitle}" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding LatestText}" Foreground="{Binding LatestBrush}" FontWeight="Bold" FontSize="14"
+                                               VerticalAlignment="Center" HorizontalAlignment="Right" Margin="4,0,6,0"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding LatestFilter}" Foreground="{Binding LatestFilterBrush}" FontSize="11"
+                                               VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                    <lvc:CartesianChart Grid.Column="3" Series="{Binding Series}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}"
+                                                        Sections="{Binding Sections}" DrawMargin="{x:Static local:MetricChart.SparkDrawMargin}"
+                                                        TooltipPosition="Hidden" AnimationsSpeed="0:0:0" IsHitTestVisible="False"
+                                                        Background="{StaticResource PanelBrush}" MinHeight="18"/>
+                                </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                    <Setter TargetName="Strip" Property="BorderBrush" Value="{StaticResource AccentHoverBrush}"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <StackPanel x:Name="GraphRangeButtons" Grid.Column="2" Orientation="Horizontal" Margin="6,0,0,0">
-                    <StackPanel.Resources>
-                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                            <Setter Property="Padding" Value="8,1"/>
-                            <Setter Property="FontSize" Value="11"/>
-                            <Setter Property="Margin" Value="2,0,0,0"/>
-                            <Setter Property="Command" Value="{Binding SetGraphRangeCommand}"/>
-                            <Setter Property="ToolTip" Value="グラフの横軸（撮影時刻）の範囲"/>
-                        </Style>
-                    </StackPanel.Resources>
-                    <Button Content="1時間" CommandParameter="1h"
-                            Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=1h}"/>
-                    <Button Content="3時間" CommandParameter="3h"
-                            Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=3h}"/>
-                    <Button Content="全体" CommandParameter="all"
-                            Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=all}"/>
-                </StackPanel>
             </Grid>
-            <ItemsControl ItemsSource="{Binding Charts}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid Columns="{Binding ChartColumns, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="{x:Type local:MetricChart}">
-                        <Border Background="{StaticResource PanelBrush}" CornerRadius="4" Margin="0,0,0,6" Padding="6,4">
-                            <DockPanel>
-                                <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource SectionTitle}" Margin="2,0,0,0"/>
-                                <lvc:CartesianChart Series="{Binding Series}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}"
-                                                    TooltipPosition="Hidden" AnimationsSpeed="0:0:0" MinHeight="30" Background="{StaticResource PanelBrush}"
-                                                    FindingStrategy="CompareOnlyXTakeClosest" Cursor="Hand" Loaded="Chart_Loaded"/>
-                            </DockPanel>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            </DockPanel>
 
             <!-- 標準レイアウトの左右の境界（ドラッグで左側の幅を変える） -->
             <GridSplitter x:Name="ColumnSplitter" Grid.Column="1" Width="10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"

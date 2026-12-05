@@ -13,16 +13,6 @@ public partial class MainWindow : Window
     private EnlargeWindow? _enlarge;
     private bool _isStream;
 
-    /// <summary>グラフの列数（標準は縦1列、配信用は狭いので 3 列）。</summary>
-    public static readonly DependencyProperty ChartColumnsProperty =
-        DependencyProperty.Register(nameof(ChartColumns), typeof(int), typeof(MainWindow), new PropertyMetadata(1));
-
-    public int ChartColumns
-    {
-        get => (int)GetValue(ChartColumnsProperty);
-        set => SetValue(ChartColumnsProperty, value);
-    }
-
     public MainWindow()
     {
         InitializeComponent();
@@ -36,6 +26,8 @@ public partial class MainWindow : Window
                 HistoryList.ScrollIntoView(item);
         };
         _vm.ObjectsChanged += () => _enlarge?.RefreshOverlay();
+        // 大きなグラフの点をクリックしたら、その画像を判定履歴で選ぶ
+        MainChart.DataPointerDown += (_, points) => _vm.SelectGraphPoint(NearestFirst(MainChart, points));
 
         ApplyBounds();
         Loaded += (_, _) =>
@@ -75,29 +67,26 @@ public partial class MainWindow : Window
             MainCol2.MinWidth = 0;
             MainCol1.Width = new GridLength(0);
             MainCol2.Width = new GridLength(0);
-            // 狭い枠でも各部が消えないよう、プレビュー・グラフ・履歴は比率で分ける（最小の高さあり）
-            // プレビューを優先して大きく（配信で見せたいのは画像）。グラフ・履歴は最小限の高さを保つ
-            rows.Add(new RowDefinition { Height = new GridLength(5, GridUnitType.Star), MinHeight = 160 });  // プレビュー
-            rows.Add(new RowDefinition { Height = GridLength.Auto });                                       // 状態
-            rows.Add(new RowDefinition { Height = GridLength.Auto });                                       // 情報
-            rows.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star), MinHeight = 140 });  // グラフ
-            rows.Add(new RowDefinition { Height = new GridLength(6) });                                     // 区切り
-            rows.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 70 });   // 履歴
-            Place(PreviewPanel, 0, 0); PreviewPanel.Margin = new Thickness(0, 0, 0, 8);
-            Place(BannerPanel, 1, 0);
-            Place(InfoPanel, 2, 0);
-            Place(ChartsPanel, 3, 0);
-            Place(HistorySplitter, 4, 0);
+            Place(PreviewPanel, 0, 0); PreviewPanel.Margin = new Thickness(0, 0, 0, 2);
+            Place(PreviewSplitter, 1, 0);
+            PreviewSplitter.Visibility = Visibility.Visible;
+            Place(BannerPanel, 2, 0);
+            Place(InfoToggle, 3, 0);
+            Place(InfoPanel, 4, 0);
+            Place(ChartsPanel, 5, 0);
+            Place(HistoryToggle, 6, 0);
+            HistorySplitter.Visibility = Visibility.Collapsed;
+            GraphTitle.Visibility = Visibility.Collapsed;   // 配信では「指標の推移」の見出しは出さない（凡例だけ）
             ColumnSplitter.Visibility = Visibility.Collapsed;
             // 配信用の狭い枠ではプレビューを大きく見せるため、表示の調整の帯は出さない（標準レイアウトで調整した値はそのまま使う）
             StretchBar.Visibility = Visibility.Collapsed;
             GraphRangeButtons.Visibility = Visibility.Collapsed;   // 配信では範囲のボタンは出さない（凡例は出す）
-            Place(HistoryPanel, 5, 0);
+            GraphHint.Text = "";
+            Place(HistoryPanel, 7, 0);
+            ApplyStreamSections();   // 行の高さと、開いている部分（アコーディオン）
             TopBar.Visibility = Visibility.Collapsed;
             UseLatestButton.Content = "最新を基準に";
             LayoutToggleButton.Content = "標準";
-            _vm.CompactGraph = true;
-            ChartColumns = 3;   // 6つのグラフを 3 列 × 2 段（狭い枠でも線を描く高さを確保）
             MainArea.LayoutTransform = _vm.Settings.StreamFontScale is > 0.5 and < 3 and not 1.0
                 ? new ScaleTransform(_vm.Settings.StreamFontScale, _vm.Settings.StreamFontScale) : null;
             PlaceStreamWindow();
@@ -124,25 +113,27 @@ public partial class MainWindow : Window
             ColumnSplitter.Visibility = Visibility.Visible;
             StretchBar.Visibility = Visibility.Visible;
             GraphRangeButtons.Visibility = Visibility.Visible;
+            foreach (var t in new[] { InfoToggle, HistoryToggle, MainChartToggle, StripsToggle }) t.Visibility = Visibility.Collapsed;
+            PreviewSplitter.Visibility = Visibility.Collapsed;
+            GraphTitle.Visibility = Visibility.Visible;
+            InfoPanel.Visibility = Visibility.Visible;
+            HistoryPanel.Visibility = Visibility.Visible;
+            HistorySplitter.Visibility = Visibility.Visible;
+            StripsPanel.Visibility = Visibility.Visible;
+            MainChartHost.Visibility = Visibility.Visible;
+            MainChartRow.Height = new GridLength(1, GridUnitType.Star);
+            MainChartRow.MinHeight = 80;
+            StripsRow.Height = GridLength.Auto;
+            GraphHint.Text = "  点をクリックでその画像、帯をクリックで指標を切り替え";
             Place(HistoryPanel, 4, 2);
             TopBar.Visibility = Visibility.Visible;
             UseLatestButton.Content = "最新を基準にする";
             LayoutToggleButton.Content = "配信用レイアウト";
             _vm.CompactGraph = false;
-            ChartColumns = 1;
             MainArea.LayoutTransform = null;
             ApplyBounds();
             RefreshGraphLater();
         }
-    }
-
-    // グラフの点をクリックしたら、その画像を判定履歴で選ぶ（グラフはテンプレートで作られるので、表示されたときにつなぐ）
-    private readonly HashSet<LiveChartsCore.SkiaSharpView.WPF.CartesianChart> _hookedCharts = new();
-
-    private void Chart_Loaded(object sender, RoutedEventArgs e)
-    {
-        if (sender is LiveChartsCore.SkiaSharpView.WPF.CartesianChart c && _hookedCharts.Add(c))
-            c.DataPointerDown += (_, points) => _vm.SelectGraphPoint(NearestFirst(c, points));
     }
 
     /// <summary>
@@ -163,6 +154,73 @@ public partial class MainWindow : Window
             .OrderBy(t => t.D)
             .Select(t => (object?)t.DataSource)
             .ToList();
+    }
+
+    /// <summary>
+    /// 配信用レイアウトの行の高さと、アコーディオンで開いている部分を合わせる。
+    /// プレビューを優先して大きく（配信で見せたいのは画像）、閉じた部分は見出しの1行だけにする。
+    /// </summary>
+    private void ApplyStreamSections()
+    {
+        var s = _vm.Settings;
+        static string Head(bool open, string title) => (open ? "▼ " : "▶ ") + title;
+        InfoToggle.Content = Head(s.StreamInfoOpen, "情報");
+        MainChartToggle.Content = Head(s.StreamMainChartOpen, "拡大グラフ");
+        StripsToggle.Content = Head(s.StreamStripsOpen, "指標");
+        HistoryToggle.Content = Head(s.StreamHistoryOpen, "リスト（判定履歴）");
+        foreach (var t in new[] { InfoToggle, HistoryToggle, MainChartToggle, StripsToggle }) t.Visibility = Visibility.Visible;
+
+        InfoPanel.Visibility = s.StreamInfoOpen ? Visibility.Visible : Visibility.Collapsed;
+        MainChartHost.Visibility = s.StreamMainChartOpen ? Visibility.Visible : Visibility.Collapsed;
+        StripsPanel.Visibility = s.StreamStripsOpen ? Visibility.Visible : Visibility.Collapsed;
+        StripsRow.Height = GridLength.Auto;
+        HistoryPanel.Visibility = s.StreamHistoryOpen ? Visibility.Visible : Visibility.Collapsed;
+        // 拡大グラフは決まった高さ（伸び縮みするのはリストだけ）
+        MainChartRow.Height = s.StreamMainChartOpen ? new GridLength(160) : new GridLength(0);
+        MainChartRow.MinHeight = 0;
+        // 拡大グラフを開いているときは帯で指標を選べるので、選んでいる帯に枠を付ける
+        _vm.CompactGraph = !s.StreamMainChartOpen;
+
+        // 映像は決まった高さ（境界のドラッグで変えられ、保存する）。残りの高さはリストが使う
+        var rows = MainArea.RowDefinitions;
+        rows.Clear();
+        rows.Add(new RowDefinition { Height = new GridLength(Math.Max(100, s.StreamPreviewHeight)), MinHeight = 100 });  // 0 映像
+        rows.Add(new RowDefinition { Height = new GridLength(6) });                     // 1 映像の高さを変える境界
+        rows.Add(new RowDefinition { Height = GridLength.Auto });                       // 2 状態
+        rows.Add(new RowDefinition { Height = GridLength.Auto });                       // 3 情報の見出し
+        rows.Add(new RowDefinition { Height = GridLength.Auto });                       // 4 情報
+        rows.Add(new RowDefinition { Height = GridLength.Auto });                       // 5 グラフ（凡例・拡大グラフ・指標）
+        rows.Add(new RowDefinition { Height = GridLength.Auto });                       // 6 リストの見出し
+        rows.Add(s.StreamHistoryOpen                                                    // 7 リスト（ここだけ伸び縮みする）
+            ? new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 60 }
+            : new RowDefinition { Height = new GridLength(0) });
+    }
+
+    private void PreviewSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        if (!_isStream) return;
+        var h = MainArea.RowDefinitions[0].ActualHeight;
+        _vm.Settings.StreamPreviewHeight = Math.Round(h);
+        MainArea.RowDefinitions[0].Height = new GridLength(Math.Round(h));
+        try { SettingsStore.SaveApp(_vm.Settings); } catch (System.IO.IOException) { }
+        RefreshGraphLater();
+    }
+
+    private void AccordionHeader_Click(object sender, RoutedEventArgs e)
+    {
+        var s = _vm.Settings;
+        switch ((sender as FrameworkElement)?.Tag as string)
+        {
+            case "info": s.StreamInfoOpen = !s.StreamInfoOpen; break;
+            case "main": s.StreamMainChartOpen = !s.StreamMainChartOpen; break;
+            case "strips": s.StreamStripsOpen = !s.StreamStripsOpen; break;
+            case "history": s.StreamHistoryOpen = !s.StreamHistoryOpen; break;
+            default: return;
+        }
+        try { SettingsStore.SaveApp(s); } catch (System.IO.IOException) { }
+        if (!_isStream) return;
+        ApplyStreamSections();
+        RefreshGraphLater();
     }
 
     // レイアウトを変えたあと、実際の大きさが決まってからグラフを描き直す（大きさ 0 のまま描かれるのを避ける）

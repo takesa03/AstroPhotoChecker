@@ -54,6 +54,15 @@ public class AppSettings
     public bool WriteJournal { get; set; } = true;
     /// <summary>推移グラフの横軸の範囲（"1h"・"3h"・"all"）。</summary>
     public string GraphRange { get; set; } = "all";
+    /// <summary>大きなグラフに出す指標（FrameEvaluator のキー）。</summary>
+    public string GraphMetric { get; set; } = "fwhm";
+    /// <summary>配信用レイアウトのアコーディオンで開いている部分（情報・拡大グラフ・指標・リスト）。</summary>
+    public bool StreamInfoOpen { get; set; } = true;
+    public bool StreamMainChartOpen { get; set; } = false;
+    public bool StreamStripsOpen { get; set; } = true;
+    public bool StreamHistoryOpen { get; set; } = true;
+    /// <summary>配信用レイアウトの映像（プレビュー）の高さ（境界のドラッグで変える）。</summary>
+    public double StreamPreviewHeight { get; set; } = 420;
 
     /// <summary>N.I.N.A の Advanced API プラグインにつなぐ（読むだけ。保存の知らせですぐ判定し、ディザーなどを記録する）。</summary>
     public bool NinaEnabled { get; set; } = false;

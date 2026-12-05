@@ -15,6 +15,9 @@ using AstroPhotoChecker.Core.Checks;
 namespace AstroPhotoChecker.App;
 
 /// <summary>1つのグラフ（指標の基準に対する比の推移と、注意・警告の閾値線）。</summary>
+/// <summary>凡例の1項目（フィルター名と線の色）。</summary>
+public sealed record LegendEntry(string Name, System.Windows.Media.Brush Brush);
+
 public sealed partial class MetricChart : ObservableObject
 {
     public MetricChart(string title, string key, bool higherIsWorse)
@@ -52,6 +55,34 @@ public partial class MainViewModel
     // グラフの点 → 判定履歴の項目（点のクリックで、その画像を選ぶため）
     private readonly Dictionary<object, HistoryItem> _graphItems = new(ReferenceEqualityComparer.Instance);
     private DispatcherTimer? _graphTimer;
+
+    /// <summary>グラフの凡例（フィルターが 2 つ以上のときだけ）。</summary>
+    [ObservableProperty] private LegendEntry[] graphLegend = Array.Empty<LegendEntry>();
+
+    /// <summary>フィルターの線の色。L・OSC は白に近い灰、R/G/B・Ha/OIII/SII・DBP/QBP は決まった色、その他は順に割り当てる。</summary>
+    private static SKColor FilterColor(string g) => g.Trim().ToUpperInvariant() switch
+    {
+        "L" or "LUM" or "LUMINANCE" or "OSC" or "NOFILTER" => new SKColor(0xD0, 0xD0, 0xD0),
+        "R" or "RED" => new SKColor(0xEF, 0x6B, 0x6B),
+        "G" or "GREEN" => new SKColor(0x7C, 0xC6, 0x7E),
+        "B" or "BLUE" => new SKColor(0x4F, 0x9B, 0xF0),
+        "HA" or "H-ALPHA" or "HALPHA" or "H-A" => new SKColor(0xE0, 0x5F, 0xB0),
+        "OIII" or "O3" => new SKColor(0x4D, 0xD0, 0xD0),
+        "SII" or "S2" => new SKColor(0xFF, 0x9F, 0x40),
+        // デュアル／クワッドバンドの光害カットフィルター（OSC で使う）
+        "DBP" or "DUALBAND" or "L-EXTREME" or "L-ENHANCE" => new SKColor(0xFF, 0xD5, 0x4F),
+        "QBP" or "QUADBAND" => new SKColor(0xB3, 0x9D, 0xDB),
+        _ => Palette[(int)((uint)g.GetHashCode() % (uint)Palette.Length)],
+    };
+    private static readonly SKColor[] Palette =
+        [new(0xA1, 0x88, 0x7F), new(0x90, 0xA4, 0xAE), new(0xC5, 0xE1, 0xA5), new(0xF4, 0x8F, 0xB1)];
+
+    private static int FilterOrder(string g) => g.Trim().ToUpperInvariant() switch
+    {
+        "L" or "LUM" or "LUMINANCE" => 0, "R" or "RED" => 1, "G" or "GREEN" => 2, "B" or "BLUE" => 3,
+        "HA" or "H-ALPHA" or "HALPHA" => 4, "OIII" or "O3" => 5, "SII" or "S2" => 6,
+        "DBP" or "DUALBAND" or "L-EXTREME" or "L-ENHANCE" => 7, "QBP" or "QUADBAND" => 8, _ => 9,
+    };
     private bool _graphRefreshPending;
 
     public MetricChart[] Charts { get; } =
@@ -223,6 +254,12 @@ public partial class MainViewModel
         // 日付をまたぐ長い範囲（複数の夜）では、ラベルに日付も出す。1晩の中で 0 時をまたぐだけなら時刻だけ
         string format = to - from > TimeSpan.FromHours(12) ? "M/d HH:mm" : "HH:mm";
         _graphItems.Clear();
+        // 撮影したフィルター（全件から。範囲を変えても色が変わらないように、名前の順）
+        var groups = all.Select(h => h.Evaluation.FilterGroup).Distinct().OrderBy(FilterOrder).ThenBy(g => g).ToArray();
+        GraphLegend = groups.Length > 1
+            ? groups.Select(g => new LegendEntry(g, new System.Windows.Media.SolidColorBrush(
+                System.Windows.Media.Color.FromRgb(FilterColor(g).Red, FilterColor(g).Green, FilterColor(g).Blue)))).ToArray()
+            : Array.Empty<LegendEntry>();
 
         foreach (var c in Charts)
         {
@@ -236,25 +273,32 @@ public partial class MainViewModel
                 _ => (th.BackgroundCaution, th.BackgroundWarning),
             };
 
-            var list = new List<DateTimePoint>(pts.Length + 8);
+            // フィルターごとに別の線にする（比はフィルターごとの基準に対する値なので、混ぜると上下に跳ぶ）
+            var lines = new List<(SKColor Color, DateTimePoint[] Points)>();
             var shown = new List<double>(pts.Length);
-            DateTime? prev = null;
-            for (int i = 0; i < pts.Length; i++)
+            foreach (var g in groups)
             {
-                if (!values[i].TryGetValue(c.Key, out var v) || double.IsNaN(v)) continue;
-                var t = pts[i].LocalTime;
-                if (prev is { } pt && t - pt > gap)
-                    list.Add(new DateTimePoint(pt + TimeSpan.FromTicks((t - pt).Ticks / 2), null));
-                var dp = new DateTimePoint(t, v);
-                _graphItems[dp] = pts[i];
-                list.Add(dp);
-                if (t >= from && t <= to) shown.Add(v);
-                prev = t;
+                var list = new List<DateTimePoint>(pts.Length + 8);
+                DateTime? prev = null;
+                for (int i = 0; i < pts.Length; i++)
+                {
+                    if (pts[i].Evaluation.FilterGroup != g) continue;
+                    if (!values[i].TryGetValue(c.Key, out var v) || double.IsNaN(v)) continue;
+                    var t = pts[i].LocalTime;
+                    if (prev is { } pt && t - pt > gap)
+                        list.Add(new DateTimePoint(pt + TimeSpan.FromTicks((t - pt).Ticks / 2), null));
+                    var dp = new DateTimePoint(t, v);
+                    _graphItems[dp] = pts[i];
+                    list.Add(dp);
+                    if (t >= from && t <= to) shown.Add(v);
+                    prev = t;
+                }
+                if (list.Count > 0) lines.Add((groups.Length > 1 ? FilterColor(g) : LineColor, list.ToArray()));
             }
 
             bool drift = c.Key == DriftRateKey;
             var (yMin, yMax) = GraphScale.YRange(shown, drift ? 0.2 : 0.1, c.HigherIsWorse, caution, warning, floorZero: drift);
-            c.Series = BuildSeries(list.ToArray(), from, to, caution, warning, markers, selected?.LocalTime, yMin, yMax);
+            c.Series = BuildSeries(lines, from, to, caution, warning, markers, selected?.LocalTime, yMin, yMax);
             c.XAxes = [MakeTimeAxis(from, to, step, format)];
             c.YAxes =
             [
@@ -299,7 +343,7 @@ public partial class MainViewModel
         return list.ToArray();
     }
 
-    private static ISeries[] BuildSeries(DateTimePoint[] values, DateTime from, DateTime to, double caution, double warning,
+    private static ISeries[] BuildSeries(List<(SKColor Color, DateTimePoint[] Points)> lines, DateTime from, DateTime to, double caution, double warning,
         bool markers, DateTime? selected, double yMin, double yMax)
     {
         LineSeries<DateTimePoint> Threshold(double y, SKColor color, float[] dash) => new()
@@ -313,21 +357,25 @@ public partial class MainViewModel
             IsHoverable = false,
         };
 
-        var series = new List<ISeries>
+        var series = new List<ISeries>();
+        foreach (var (color, values) in lines)
         {
-            new LineSeries<DateTimePoint>
+            series.Add(new LineSeries<DateTimePoint>
             {
                 Values = values,
-                Stroke = new SolidColorPaint(LineColor, 2),
+                Stroke = new SolidColorPaint(color, 2),
                 Fill = null,
                 GeometrySize = markers ? 5 : 0,
-                GeometryFill = markers ? new SolidColorPaint(LineColor.WithAlpha(200)) : null,
+                GeometryFill = markers ? new SolidColorPaint(color.WithAlpha(220)) : null,
                 GeometryStroke = null,
                 LineSmoothness = 0,
-            },
+            });
+        }
+        series.AddRange(new ISeries[]
+        {
             Threshold(caution, CautionColor, [6, 4]),
             Threshold(warning, WarningColor, [2, 3]),
-        };
+        });
         // 判定履歴で選んだ画像の位置（オレンジの縦線）
         if (selected is { } t)
         {

@@ -187,12 +187,27 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                     <Run Text="指標の推移" FontWeight="Bold"/>
                     <Run Text="  点をクリックでその画像を表示" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
                 </TextBlock>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
+                <ItemsControl Grid.Column="1" ItemsSource="{Binding GraphLegend}" VerticalAlignment="Center" Margin="8,0,0,0"
+                              ToolTip="線の色＝フィルター（比はフィルターごとの基準に対する値）">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                                <Border Width="12" Height="3" Background="{Binding Brush}" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                                <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{Binding Brush}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel x:Name="GraphRangeButtons" Grid.Column="2" Orientation="Horizontal" Margin="6,0,0,0">
                     <StackPanel.Resources>
                         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                             <Setter Property="Padding" Value="8,1"/>

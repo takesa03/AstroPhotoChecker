@@ -91,7 +91,7 @@ public partial class MainWindow : Window
             ColumnSplitter.Visibility = Visibility.Collapsed;
             // 配信用の狭い枠ではプレビューを大きく見せるため、表示の調整の帯は出さない（標準レイアウトで調整した値はそのまま使う）
             StretchBar.Visibility = Visibility.Collapsed;
-            GraphRangeBar.Visibility = Visibility.Collapsed;   // 配信では範囲のボタンも出さない（グラフの高さを優先）
+            GraphRangeButtons.Visibility = Visibility.Collapsed;   // 配信では範囲のボタンは出さない（凡例は出す）
             Place(HistoryPanel, 5, 0);
             TopBar.Visibility = Visibility.Collapsed;
             UseLatestButton.Content = "最新を基準に";
@@ -123,7 +123,7 @@ public partial class MainWindow : Window
             Place(ColumnSplitter, 0, 1, rowSpan: 5);
             ColumnSplitter.Visibility = Visibility.Visible;
             StretchBar.Visibility = Visibility.Visible;
-            GraphRangeBar.Visibility = Visibility.Visible;
+            GraphRangeButtons.Visibility = Visibility.Visible;
             Place(HistoryPanel, 4, 2);
             TopBar.Visibility = Visibility.Visible;
             UseLatestButton.Content = "最新を基準にする";
@@ -142,7 +142,27 @@ public partial class MainWindow : Window
     private void Chart_Loaded(object sender, RoutedEventArgs e)
     {
         if (sender is LiveChartsCore.SkiaSharpView.WPF.CartesianChart c && _hookedCharts.Add(c))
-            c.DataPointerDown += (_, points) => _vm.SelectGraphPoint(points.Select(p => (object?)p.Context.DataSource));
+            c.DataPointerDown += (_, points) => _vm.SelectGraphPoint(NearestFirst(c, points));
+    }
+
+    /// <summary>
+    /// クリック位置に近い順に並べる。フィルターごとに線が分かれていると、線ごとに横方向で一番近い点が来るので、
+    /// 縦方向も含めた画面上の距離で選ぶ。
+    /// </summary>
+    private static IEnumerable<object?> NearestFirst(LiveChartsCore.SkiaSharpView.WPF.CartesianChart c,
+        IEnumerable<LiveChartsCore.Kernel.ChartPoint> points)
+    {
+        var m = System.Windows.Input.Mouse.GetPosition(c);
+        return points
+            .Select(p =>
+            {
+                var px = c.ScaleDataToPixels(new LiveChartsCore.Drawing.LvcPointD(p.Coordinate.SecondaryValue, p.Coordinate.PrimaryValue));
+                double dx = px.X - m.X, dy = px.Y - m.Y;
+                return (p.Context.DataSource, D: dx * dx + dy * dy);
+            })
+            .OrderBy(t => t.D)
+            .Select(t => (object?)t.DataSource)
+            .ToList();
     }
 
     // レイアウトを変えたあと、実際の大きさが決まってからグラフを描き直す（大きさ 0 のまま描かれるのを避ける）

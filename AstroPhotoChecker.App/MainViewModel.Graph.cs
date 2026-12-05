@@ -59,30 +59,34 @@ public partial class MainViewModel
     /// <summary>グラフの凡例（フィルターが 2 つ以上のときだけ）。</summary>
     [ObservableProperty] private LegendEntry[] graphLegend = Array.Empty<LegendEntry>();
 
-    /// <summary>フィルターの線の色。L・OSC は白に近い灰、R/G/B・Ha/OIII/SII・DBP/QBP は決まった色、その他は順に割り当てる。</summary>
-    private static SKColor FilterColor(string g) => g.Trim().ToUpperInvariant() switch
+    /// <summary>
+    /// フィルターの線の色（ヘッダーの名前から種類を判別）。
+    /// LRGB 以外は LRGB の色と、閾値の線（黄・赤）・選択の縦線（オレンジ）を避け、暗い背景で見やすい色にする。
+    /// </summary>
+    private static SKColor FilterColor(string g) => FilterNames.Classify(g) switch
     {
-        "L" or "LUM" or "LUMINANCE" or "OSC" or "NOFILTER" => new SKColor(0xD0, 0xD0, 0xD0),
-        "R" or "RED" => new SKColor(0xEF, 0x6B, 0x6B),
-        "G" or "GREEN" => new SKColor(0x7C, 0xC6, 0x7E),
-        "B" or "BLUE" => new SKColor(0x4F, 0x9B, 0xF0),
-        "HA" or "H-ALPHA" or "HALPHA" or "H-A" => new SKColor(0xE0, 0x5F, 0xB0),
-        "OIII" or "O3" => new SKColor(0x4D, 0xD0, 0xD0),
-        "SII" or "S2" => new SKColor(0xFF, 0x9F, 0x40),
-        // デュアル／クワッドバンドの光害カットフィルター（OSC で使う）
-        "DBP" or "DUALBAND" or "L-EXTREME" or "L-ENHANCE" => new SKColor(0xFF, 0xD5, 0x4F),
-        "QBP" or "QUADBAND" => new SKColor(0xB3, 0x9D, 0xDB),
-        _ => Palette[(int)((uint)g.GetHashCode() % (uint)Palette.Length)],
+        FilterKind.L or FilterKind.Unfiltered => new SKColor(0xD0, 0xD0, 0xD0),   // 灰
+        FilterKind.R => new SKColor(0xEF, 0x6B, 0x6B),
+        FilterKind.G => new SKColor(0x7C, 0xC6, 0x7E),
+        FilterKind.B => new SKColor(0x4F, 0x9B, 0xF0),
+        FilterKind.Ha => new SKColor(0xF4, 0x72, 0xB6),         // ピンク
+        FilterKind.OIII => new SKColor(0x22, 0xD3, 0xEE),       // シアン
+        FilterKind.SII => new SKColor(0xA7, 0x8B, 0xFA),        // 紫
+        FilterKind.DualBand => new SKColor(0xA3, 0xE6, 0x35),   // ライム
+        FilterKind.QuadBand => new SKColor(0xD4, 0xA3, 0x73),   // 薄茶
+        _ => Palette[(int)((uint)StableHash(g) % (uint)Palette.Length)],
     };
-    private static readonly SKColor[] Palette =
-        [new(0xA1, 0x88, 0x7F), new(0x90, 0xA4, 0xAE), new(0xC5, 0xE1, 0xA5), new(0xF4, 0x8F, 0xB1)];
+    // 判別できないフィルターの色（上の色と重ならないもの）
+    private static readonly SKColor[] Palette = [new(0x90, 0xA4, 0xAE), new(0x80, 0xCB, 0xC4), new(0xE6, 0xC8, 0xF5)];
 
-    private static int FilterOrder(string g) => g.Trim().ToUpperInvariant() switch
+    // string.GetHashCode は起動ごとに変わるので、色が毎回同じになるよう自前で計算する
+    private static int StableHash(string s)
     {
-        "L" or "LUM" or "LUMINANCE" => 0, "R" or "RED" => 1, "G" or "GREEN" => 2, "B" or "BLUE" => 3,
-        "HA" or "H-ALPHA" or "HALPHA" => 4, "OIII" or "O3" => 5, "SII" or "S2" => 6,
-        "DBP" or "DUALBAND" or "L-EXTREME" or "L-ENHANCE" => 7, "QBP" or "QUADBAND" => 8, _ => 9,
-    };
+        unchecked { int h = 17; foreach (var ch in s) h = h * 31 + ch; return h & 0x7FFFFFFF; }
+    }
+
+    private static int FilterOrder(string g) => (int)FilterNames.Classify(g);
+
     private bool _graphRefreshPending;
 
     public MetricChart[] Charts { get; } =

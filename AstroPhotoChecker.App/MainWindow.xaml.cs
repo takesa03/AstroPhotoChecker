@@ -31,6 +31,9 @@ public partial class MainWindow : Window
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.Shown)) _enlarge?.ShowFrame(_vm.Shown);
+            // 選んだ項目（グラフの点から選んだときも）が見えるよう、判定履歴をスクロールする
+            if (e.PropertyName == nameof(MainViewModel.SelectedHistory) && _vm.SelectedHistory is { } item)
+                HistoryList.ScrollIntoView(item);
         };
         _vm.ObjectsChanged += () => _enlarge?.RefreshOverlay();
 
@@ -88,6 +91,7 @@ public partial class MainWindow : Window
             ColumnSplitter.Visibility = Visibility.Collapsed;
             // 配信用の狭い枠ではプレビューを大きく見せるため、表示の調整の帯は出さない（標準レイアウトで調整した値はそのまま使う）
             StretchBar.Visibility = Visibility.Collapsed;
+            GraphRangeBar.Visibility = Visibility.Collapsed;   // 配信では範囲のボタンも出さない（グラフの高さを優先）
             Place(HistoryPanel, 5, 0);
             TopBar.Visibility = Visibility.Collapsed;
             UseLatestButton.Content = "最新を基準に";
@@ -119,6 +123,7 @@ public partial class MainWindow : Window
             Place(ColumnSplitter, 0, 1, rowSpan: 5);
             ColumnSplitter.Visibility = Visibility.Visible;
             StretchBar.Visibility = Visibility.Visible;
+            GraphRangeBar.Visibility = Visibility.Visible;
             Place(HistoryPanel, 4, 2);
             TopBar.Visibility = Visibility.Visible;
             UseLatestButton.Content = "最新を基準にする";
@@ -129,6 +134,15 @@ public partial class MainWindow : Window
             ApplyBounds();
             RefreshGraphLater();
         }
+    }
+
+    // グラフの点をクリックしたら、その画像を判定履歴で選ぶ（グラフはテンプレートで作られるので、表示されたときにつなぐ）
+    private readonly HashSet<LiveChartsCore.SkiaSharpView.WPF.CartesianChart> _hookedCharts = new();
+
+    private void Chart_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is LiveChartsCore.SkiaSharpView.WPF.CartesianChart c && _hookedCharts.Add(c))
+            c.DataPointerDown += (_, points) => _vm.SelectGraphPoint(points.Select(p => (object?)p.Context.DataSource));
     }
 
     // レイアウトを変えたあと、実際の大きさが決まってからグラフを描き直す（大きさ 0 のまま描かれるのを避ける）

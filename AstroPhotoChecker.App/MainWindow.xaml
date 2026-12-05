@@ -181,8 +181,36 @@
                 </Grid>
             </Border>
 
-            <!-- 指標の推移グラフ -->
-            <ItemsControl x:Name="ChartsPanel" ItemsSource="{Binding Charts}">
+            <!-- 指標の推移グラフ（横軸は撮影時刻。破線＝注意、点線＝警告の閾値、オレンジの縦線＝判定履歴で選んだ画像） -->
+            <DockPanel x:Name="ChartsPanel">
+            <Grid x:Name="GraphRangeBar" DockPanel.Dock="Top" Margin="2,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run Text="指標の推移" FontWeight="Bold"/>
+                    <Run Text="  点をクリックでその画像を表示" FontSize="11" Foreground="{StaticResource TextSecondaryBrush}"/>
+                </TextBlock>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
+                    <StackPanel.Resources>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Setter Property="Padding" Value="8,1"/>
+                            <Setter Property="FontSize" Value="11"/>
+                            <Setter Property="Margin" Value="2,0,0,0"/>
+                            <Setter Property="Command" Value="{Binding SetGraphRangeCommand}"/>
+                            <Setter Property="ToolTip" Value="グラフの横軸（撮影時刻）の範囲"/>
+                        </Style>
+                    </StackPanel.Resources>
+                    <Button Content="1時間" CommandParameter="1h"
+                            Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=1h}"/>
+                    <Button Content="3時間" CommandParameter="3h"
+                            Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=3h}"/>
+                    <Button Content="全体" CommandParameter="all"
+                            Background="{Binding GraphRange, Converter={StaticResource SelectedBrush}, ConverterParameter=all}"/>
+                </StackPanel>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding Charts}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <UniformGrid Columns="{Binding ChartColumns, RelativeSource={RelativeSource AncestorType=Window}}"/>
@@ -194,12 +222,14 @@
                             <DockPanel>
                                 <TextBlock DockPanel.Dock="Top" Text="{Binding Title}" Style="{StaticResource SectionTitle}" Margin="2,0,0,0"/>
                                 <lvc:CartesianChart Series="{Binding Series}" XAxes="{Binding XAxes}" YAxes="{Binding YAxes}"
-                                                    TooltipPosition="Hidden" AnimationsSpeed="0:0:0" MinHeight="30" Background="{StaticResource PanelBrush}"/>
+                                                    TooltipPosition="Hidden" AnimationsSpeed="0:0:0" MinHeight="30" Background="{StaticResource PanelBrush}"
+                                                    FindingStrategy="CompareOnlyXTakeClosest" Cursor="Hand" Loaded="Chart_Loaded"/>
                             </DockPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            </DockPanel>
 
             <!-- 標準レイアウトの左右の境界（ドラッグで左側の幅を変える） -->
             <GridSplitter x:Name="ColumnSplitter" Grid.Column="1" Width="10" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
@@ -216,7 +246,7 @@
                             ToolTip="除外フォルダに移したフレームを元の場所に戻す"/>
                     <Button DockPanel.Dock="Right" Content="退避..." Padding="8,2" Margin="0,0,6,0" Click="Reject_Click"
                             ToolTip="除外の候補（警告・スコアが低いフレーム）を確認して、除外フォルダへ移す"/>
-                    <TextBlock Text="判定履歴" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="判定履歴（撮影の新しい順）" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                 </DockPanel>
                 <ListBox x:Name="HistoryList" ItemsSource="{Binding History}" SelectedItem="{Binding SelectedHistory}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True">

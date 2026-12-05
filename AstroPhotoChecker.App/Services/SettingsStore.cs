@@ -52,6 +52,8 @@ public class AppSettings
     public string FileNamePattern { get; set; } = "";
     /// <summary>判定結果を撮影フォルダの AstroPhotoChecker.frames.jsonl に記録する。</summary>
     public bool WriteJournal { get; set; } = true;
+    /// <summary>推移グラフの横軸の範囲（"1h"・"3h"・"all"）。</summary>
+    public string GraphRange { get; set; } = "all";
 
     /// <summary>N.I.N.A の Advanced API プラグインにつなぐ（読むだけ。保存の知らせですぐ判定し、ディザーなどを記録する）。</summary>
     public bool NinaEnabled { get; set; } = false;

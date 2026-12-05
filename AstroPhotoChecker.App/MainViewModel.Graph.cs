@@ -1,12 +1,15 @@
+using System.IO;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using LiveChartsCore;
 using LiveChartsCore.Defaults;
 using LiveChartsCore.SkiaSharpView;
 using LiveChartsCore.SkiaSharpView.Painting;
 using LiveChartsCore.SkiaSharpView.Painting.Effects;
 using SkiaSharp;
-using AstroPhotoChecker.Core.Analysis;
+using AstroPhotoChecker.App.Services;
+using AstroPhotoChecker.Core.Charts;
 using AstroPhotoChecker.Core.Checks;
 
 namespace AstroPhotoChecker.App;
@@ -31,17 +34,25 @@ public sealed partial class MetricChart : ObservableObject
 }
 
 /// <summary>
-/// 指標の推移グラフ。天体撮影は1枚が数分なので、TimelapseChecker の「直近30分」ではなく
-/// 監視の開始から現在まで（最低1時間の幅）を表示する。
+/// 指標の推移グラフ。判定履歴の全件を、撮影時刻（JST）を横軸にして描く。
+/// 範囲は 1時間／3時間／全体（天体撮影は1枚が数分なので、TimelapseChecker の 30 分は置かない）。
+/// 点をクリックすると、その画像を判定履歴で選ぶ。選んだ画像の位置はオレンジの縦線で示す。
 /// </summary>
 public partial class MainViewModel
 {
+    /// <summary>「全体」の最小の幅。</summary>
     private static readonly TimeSpan MinGraphSpan = TimeSpan.FromHours(1);
+    /// <summary>監視中で、最新のフレームがこれより新しければ、横軸の右端を今の時刻にする（フレームが止まると空白で分かる）。</summary>
+    private static readonly TimeSpan LiveWindow = TimeSpan.FromMinutes(30);
+    /// <summary>点の丸を描く上限（これより多いと線だけにする）。</summary>
+    private const int MaxMarkers = 300;
 
-    private sealed record GraphPoint(DateTime Time, IReadOnlyDictionary<string, double> Ratios);
+    private static readonly SKColor SelectedColor = new(0xFF, 0xB7, 0x4D);
 
-    private readonly List<GraphPoint> _graphPoints = new();
+    // グラフの点 → 判定履歴の項目（点のクリックで、その画像を選ぶため）
+    private readonly Dictionary<object, HistoryItem> _graphItems = new(ReferenceEqualityComparer.Instance);
     private DispatcherTimer? _graphTimer;
+    private bool _graphRefreshPending;
 
     public MetricChart[] Charts { get; } =
     [
@@ -66,6 +77,23 @@ public partial class MainViewModel
     }
     private bool _compactGraph;
 
+    /// <summary>グラフの表示範囲（"1h"・"3h"・"all"）。</summary>
+    public string GraphRange
+    {
+        get => Settings.GraphRange is "1h" or "3h" or "all" ? Settings.GraphRange : "all";
+        set
+        {
+            if (GraphRange == value) return;
+            Settings.GraphRange = value;
+            OnPropertyChanged();
+            try { SettingsStore.SaveApp(Settings); } catch (IOException) { }
+            RefreshGraph();
+        }
+    }
+
+    [RelayCommand]
+    private void SetGraphRange(string range) => GraphRange = range;
+
     private static SolidColorPaint NewLabelPaint() => new(new SKColor(0xDC, 0xDC, 0xDC));
     private static SolidColorPaint NewSeparatorPaint() => new(new SKColor(0x3F, 0x3F, 0x46));
     private static readonly SKColor LineColor = new(0x37, 0x8A, 0xDD);
@@ -74,31 +102,46 @@ public partial class MainViewModel
 
     private void InitializeGraph()
     {
-        // 横軸は現在時刻まで伸びるので、フレームが届かない間も更新する
+        // 監視中は横軸の右端が今の時刻になるので、フレームが届かない間も更新する
         _graphTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _graphTimer.Tick += (_, _) => { if (IsMonitoring) RefreshGraph(); };
         _graphTimer.Start();
         RefreshGraph();
     }
 
-    private void ResetGraph()
-    {
-        _graphPoints.Clear();
-        RefreshGraph();
-    }
+    private void ResetGraph() => RefreshGraph();
 
     /// <summary>ドリフトの速さのグラフのキー（比ではなく、センサーの画素/分）。</summary>
     public const string DriftRateKey = "driftRate";
 
-    private void AddGraphPoint(FrameAnalysis a, EvaluationResult r)
+    /// <summary>
+    /// グラフの描き直しを予約する。追いつき中は1枚ごとにフレームが届くので、まとめて1回だけ描く。
+    /// </summary>
+    private void RequestGraphRefresh()
     {
-        var t = Jst.FromUtc(a.Capture.ObservationTimeUtc);
-        var ratios = r.IsReference
-            ? Charts.ToDictionary(c => c.Key, c => c.Key == DriftRateKey ? double.NaN : 1.0)
-            : r.RatioToReference.ToDictionary(kv => kv.Key, kv => kv.Value);
-        if (r.Position is { Matched: true } p) ratios[DriftRateKey] = p.DriftRatePxPerMin;
-        _graphPoints.Add(new GraphPoint(t, ratios));
-        RefreshGraph();
+        if (_graphRefreshPending) return;
+        var d = System.Windows.Application.Current?.Dispatcher;
+        if (d == null) { RefreshGraph(); return; }
+        _graphRefreshPending = true;
+        d.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            _graphRefreshPending = false;
+            RefreshGraph();
+        }));
+    }
+
+    /// <summary>グラフの点がクリックされたとき（MainWindow から呼ぶ）。その画像を判定履歴で選ぶ。</summary>
+    /// <param name="dataSources">クリック位置に近い点（閾値線の点も含む）。履歴の点だけを使う。</param>
+    public void SelectGraphPoint(IEnumerable<object?> dataSources)
+    {
+        foreach (var d in dataSources)
+        {
+            if (d != null && _graphItems.TryGetValue(d, out var item))
+            {
+                SelectedHistory = item;
+                return;
+            }
+        }
     }
 
     public void RefreshGraph()
@@ -107,21 +150,79 @@ public partial class MainViewModel
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"RefreshGraph 例外: {ex.Message}"); }
     }
 
-    private void RefreshGraphCore()
+    /// <summary>グラフに出す値（基準フレームは比が 1、ドリフトは位置合わせできたフレームだけ）。</summary>
+    private static Dictionary<string, double> GraphValues(HistoryItem h)
+    {
+        var r = h.Evaluation;
+        var v = r.IsReference
+            ? new Dictionary<string, double>
+            {
+                [FrameEvaluator.Fwhm] = 1, [FrameEvaluator.Elongation] = 1, [FrameEvaluator.StarCount] = 1,
+                [FrameEvaluator.Background] = 1, [FrameEvaluator.Flux] = 1,
+            }
+            : r.RatioToReference.ToDictionary(kv => kv.Key, kv => kv.Value);
+        if (r.Position is { Matched: true } p) v[DriftRateKey] = p.DriftRatePxPerMin;
+        return v;
+    }
+
+    private (DateTime From, DateTime To) GraphWindow(HistoryItem[] items)
     {
         var now = Jst.Now;
-        DateTime from, to;
-        if (_graphPoints.Count == 0) { from = now - MinGraphSpan; to = now; }
-        else
+        if (items.Length == 0) return (now - MinGraphSpan, now);
+
+        var first = items[0].LocalTime;
+        var last = items[^1].LocalTime;
+        bool live = IsMonitoring && now > last && now - last < LiveWindow;
+        if (GraphRange == "all")
         {
-            from = _graphPoints.Min(p => p.Time);
-            var last = _graphPoints.Max(p => p.Time);
-            // 撮影中は現在時刻まで伸ばす。過去のデータ（別の夜のフォルダなど）なら最後のフレームまで
-            to = now - last < TimeSpan.FromHours(2) && now > last ? now : last;
+            var end0 = live ? now : last;
+            var pad = TimeSpan.FromTicks(Math.Max((end0 - first).Ticks, MinGraphSpan.Ticks) / 50);
+            var end = live ? now : last + pad;
+            // 撮影が短いうちは最小の幅（右端に寄せる）
+            var start = first - pad < end - MinGraphSpan ? first - pad : end - MinGraphSpan;
+            return (start, end);
         }
-        if (to - from < MinGraphSpan) from = to - MinGraphSpan;
+
+        var width = GraphRange == "1h" ? TimeSpan.FromHours(1) : TimeSpan.FromHours(3);
+        // 右端：撮影中なら今の時刻、撮影後の確認なら最新のフレームの撮影時刻
+        var to = live ? now : last + TimeSpan.FromTicks(width.Ticks / 30);
+        // 選んだ画像が範囲の外（または端のすぐ近く）なら、その画像を中心にする。
+        // ただし撮影の最初より前・通常の右端より後ろには広げない（データの無い空白を出さない）
+        var margin = TimeSpan.FromTicks(width.Ticks / 20);
+        if (SelectedHistory is { } sel && (sel.LocalTime < to - width + margin || sel.LocalTime > to - margin))
+        {
+            var latest = to;
+            to = sel.LocalTime + TimeSpan.FromTicks(width.Ticks / 2);
+            var earliest = first - margin + width;
+            if (to < earliest) to = earliest;
+            if (to > latest) to = latest;
+        }
+        return (to - width, to);
+    }
+
+    private void RefreshGraphCore()
+    {
+        var all = History.OrderBy(h => h.LocalTime).ToArray();
+        var (from, to) = GraphWindow(all);
+
+        // 範囲内の点（線が端まで届くよう、外側の1点ずつも含める）
+        int lo = 0, hi = all.Length - 1;
+        while (lo < all.Length && all[lo].LocalTime < from) lo++;
+        while (hi >= 0 && all[hi].LocalTime > to) hi--;
+        lo = Math.Max(0, lo - 1);
+        hi = Math.Min(all.Length - 1, hi + 1);
+        var pts = hi >= lo ? all[lo..(hi + 1)] : Array.Empty<HistoryItem>();
+        var values = pts.Select(GraphValues).ToArray();
+        bool markers = pts.Count(p => p.LocalTime >= from && p.LocalTime <= to) <= MaxMarkers;
+        // 撮影の間隔が大きく空いた所（雲で止めた・別の夜）は、線をつながない
+        var gap = GraphScale.GapThreshold(all.Select(h => h.LocalTime).ToArray());
+        var selected = SelectedHistory is { } s && s.LocalTime >= from && s.LocalTime <= to ? s : null;
+
         var th = Settings.Thresholds;
         var step = ChooseStep(to - from);
+        // 日付をまたぐ長い範囲（複数の夜）では、ラベルに日付も出す。1晩の中で 0 時をまたぐだけなら時刻だけ
+        string format = to - from > TimeSpan.FromHours(12) ? "M/d HH:mm" : "HH:mm";
+        _graphItems.Clear();
 
         foreach (var c in Charts)
         {
@@ -134,16 +235,27 @@ public partial class MainViewModel
                 DriftRateKey => (th.DriftRateCaution, th.DriftRateWarning),
                 _ => (th.BackgroundCaution, th.BackgroundWarning),
             };
-            var values = _graphPoints
-                .OrderBy(p => p.Time)
-                .Where(p => p.Ratios.TryGetValue(c.Key, out var v) && !double.IsNaN(v))
-                .Select(p => new DateTimePoint(p.Time, p.Ratios[c.Key]))
-                .ToArray();
-            c.Series = BuildSeries(values, from, to, caution, warning);
-            c.XAxes = [MakeTimeAxis(from, to, step)];
 
-            double maxV = values.Length > 0 ? values.Max(v => v.Value ?? 0) : 1;
-            double minV = values.Length > 0 ? values.Min(v => v.Value ?? 1) : 1;
+            var list = new List<DateTimePoint>(pts.Length + 8);
+            var shown = new List<double>(pts.Length);
+            DateTime? prev = null;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                if (!values[i].TryGetValue(c.Key, out var v) || double.IsNaN(v)) continue;
+                var t = pts[i].LocalTime;
+                if (prev is { } pt && t - pt > gap)
+                    list.Add(new DateTimePoint(pt + TimeSpan.FromTicks((t - pt).Ticks / 2), null));
+                var dp = new DateTimePoint(t, v);
+                _graphItems[dp] = pts[i];
+                list.Add(dp);
+                if (t >= from && t <= to) shown.Add(v);
+                prev = t;
+            }
+
+            bool drift = c.Key == DriftRateKey;
+            var (yMin, yMax) = GraphScale.YRange(shown, drift ? 0.2 : 0.1, c.HigherIsWorse, caution, warning, floorZero: drift);
+            c.Series = BuildSeries(list.ToArray(), from, to, caution, warning, markers, selected?.LocalTime, yMin, yMax);
+            c.XAxes = [MakeTimeAxis(from, to, step, format)];
             c.YAxes =
             [
                 new Axis
@@ -151,17 +263,17 @@ public partial class MainViewModel
                     LabelsPaint = NewLabelPaint(),
                     SeparatorsPaint = NewSeparatorPaint(),
                     TextSize = CompactGraph ? 10 : 11,
-                    MinLimit = c.Key == DriftRateKey ? 0 : c.HigherIsWorse ? Math.Min(0.8, minV * 0.95) : Math.Min(warning * 0.9, minV * 0.95),
-                    MaxLimit = c.HigherIsWorse ? Math.Max(warning * 1.1, maxV * 1.05) : Math.Max(1.2, maxV * 1.05),
+                    MinLimit = yMin,
+                    MaxLimit = yMax,
                     Labeler = v => v.ToString("0.0#"),
                 },
             ];
         }
     }
 
-    private Axis MakeTimeAxis(DateTime from, DateTime to, TimeSpan step) => new()
+    private Axis MakeTimeAxis(DateTime from, DateTime to, TimeSpan step, string format) => new()
     {
-        Labeler = v => new DateTime((long)v).ToString("HH:mm"),
+        Labeler = v => new DateTime((long)v).ToString(format),
         MinLimit = from.Ticks,
         MaxLimit = to.Ticks,
         CustomSeparators = Separators(from, to, step),
@@ -174,9 +286,9 @@ public partial class MainViewModel
     private TimeSpan ChooseStep(TimeSpan span)
     {
         double minutes = span.TotalMinutes / (CompactGraph ? 4 : 8);
-        foreach (var m in new[] { 10, 15, 30, 60, 120, 180 })
+        foreach (var m in new[] { 10, 15, 30, 60, 120, 180, 360, 720, 1440 })
             if (minutes <= m) return TimeSpan.FromMinutes(m);
-        return TimeSpan.FromHours(6);
+        return TimeSpan.FromDays(Math.Ceiling(minutes / 1440));
     }
 
     private static double[] Separators(DateTime from, DateTime to, TimeSpan step)
@@ -187,7 +299,8 @@ public partial class MainViewModel
         return list.ToArray();
     }
 
-    private static ISeries[] BuildSeries(DateTimePoint[] values, DateTime from, DateTime to, double caution, double warning)
+    private static ISeries[] BuildSeries(DateTimePoint[] values, DateTime from, DateTime to, double caution, double warning,
+        bool markers, DateTime? selected, double yMin, double yMax)
     {
         LineSeries<DateTimePoint> Threshold(double y, SKColor color, float[] dash) => new()
         {
@@ -197,22 +310,38 @@ public partial class MainViewModel
             GeometrySize = 0,
             GeometryFill = null,
             GeometryStroke = null,
+            IsHoverable = false,
         };
 
-        return
-        [
+        var series = new List<ISeries>
+        {
             new LineSeries<DateTimePoint>
             {
                 Values = values,
                 Stroke = new SolidColorPaint(LineColor, 2),
                 Fill = null,
-                GeometrySize = 5,
-                GeometryFill = new SolidColorPaint(LineColor.WithAlpha(200)),
+                GeometrySize = markers ? 5 : 0,
+                GeometryFill = markers ? new SolidColorPaint(LineColor.WithAlpha(200)) : null,
                 GeometryStroke = null,
                 LineSmoothness = 0,
             },
             Threshold(caution, CautionColor, [6, 4]),
             Threshold(warning, WarningColor, [2, 3]),
-        ];
+        };
+        // 判定履歴で選んだ画像の位置（オレンジの縦線）
+        if (selected is { } t)
+        {
+            series.Add(new LineSeries<DateTimePoint>
+            {
+                Values = new[] { new DateTimePoint(t, yMin), new DateTimePoint(t, yMax) },
+                Stroke = new SolidColorPaint(SelectedColor, 2),
+                Fill = null,
+                GeometrySize = 0,
+                GeometryFill = null,
+                GeometryStroke = null,
+                IsHoverable = false,
+            });
+        }
+        return series.ToArray();
     }
 }

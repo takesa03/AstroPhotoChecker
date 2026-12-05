@@ -17,7 +17,6 @@ public sealed record ShownFrame(BitmapSource Bitmap, FrameAnalysis? Analysis, Ev
 
 public partial class MainViewModel : ObservableObject, IDisposable
 {
-    private const int MaxHistory = 1000;
 
     private readonly AlarmPlayer _alarm = new();
     private FrameMonitor? _monitor;
@@ -88,6 +87,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedHistoryChanged(HistoryItem? value)
     {
+        RequestGraphRefresh();   // 選んだ画像の縦線
         if (value == null) return;
         ShowHistoryItem(value);
     }
@@ -170,8 +170,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var r = fr.Evaluation;
         var item = new HistoryItem(a, r) { NinaMetrics = fr.NinaMetrics };
         _latestItem = item;
-        History.Insert(0, item);
-        while (History.Count > MaxHistory) History.RemoveAt(History.Count - 1);
+        // 撮影の新しい順に並べる（N.I.N.A の知らせと追いつきが混ざっても順番が前後しないよう、撮影時刻で位置を決める）
+        int at = 0;
+        while (at < History.Count && History[at].LocalTime > item.LocalTime) at++;
+        History.Insert(at, item);
 
         _frames++;
         if (r.Level == CheckLevel.Caution) _cautions++;
@@ -182,7 +184,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         UpdateCounts();
         // 履歴の画像を見ている間は、情報欄はその画像のまま（最新に戻すと最新の内容にする）
         if (!IsViewingSelected) ShowInfo(item, latest: true);
-        AddGraphPoint(a, r);
+        RequestGraphRefresh();
         // 追いつき中の途中のフレームは表示用の画像がない（最後の 1 枚で表示する）
         if (fr.Display != null)
         {
@@ -398,7 +400,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void UseLatestAsReference()
     {
-        var item = History.FirstOrDefault();
+        var item = _latestItem ?? History.FirstOrDefault();
         if (item == null || _monitor == null) return;
         if (_monitor.SetReference(item.Path))
         {

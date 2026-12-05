@@ -11,6 +11,7 @@
             <local:BoolToTextConverter x:Key="BoolToText"/>
             <local:LevelToBrushConverter x:Key="LevelToBrush"/>
             <local:NullToCollapsedConverter x:Key="NullToCollapsed"/>
+            <local:SelectedBrushConverter x:Key="SelectedBrush"/>
 
             <!-- ダークテーマ カラーパレット（TimelapseChecker・SwitchBotMeterと共通。夜間の目にも優しい） -->
             <SolidColorBrush x:Key="BackgroundBrush" Color="#1E1E1E"/>
